@@ -18,9 +18,10 @@ import anyio
 from anyio.abc import TaskGroup, TaskStatus
 
 from mcpshield import LEGACY_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSIONS
-from mcpshield.config import Limits, StdioUpstream, UpstreamConfig
+from mcpshield.config import HttpUpstream, Limits, StdioUpstream, UpstreamConfig
 from mcpshield.errors import ShieldError, ShieldErrorCode
 from mcpshield.proxy import jsonrpc
+from mcpshield.proxy.http_client import RELATED_REQUEST_KEY, HttpClientTransport
 from mcpshield.proxy.jsonrpc import JSONObject, MessageTooLarge, RequestId
 from mcpshield.proxy.protocol import (
     CLIENT_CAPABILITIES_KEY,
@@ -44,7 +45,8 @@ PROBE_TIMEOUT_S = 5.0
 _MODERN_PROBE_ERRORS = {-32020, -32021, -32022}
 
 NotificationHandler = Callable[[JSONObject], Coroutine[Any, Any, None]]
-ServerRequestHandler = Callable[[JSONObject], Coroutine[Any, Any, JSONObject]]
+#: ``(request message, tag of the in-flight call it belongs to, if known) -> response message``
+ServerRequestHandler = Callable[[JSONObject, object | None], Coroutine[Any, Any, JSONObject]]
 
 #: Remember each upstream config's era so later per-client connections skip the probe.
 _era_cache: dict[str, Era] = {}
@@ -53,6 +55,9 @@ _era_cache: dict[str, Era] = {}
 @dataclass
 class _Pending:
     method: str
+    #: Opaque caller tag, handed to the server-request handler so a server
+    #: request can be tied to the call it arrived under.
+    tag: object | None = None
     done: anyio.Event = field(default_factory=anyio.Event)
     response: JSONObject | None = None
 
@@ -90,6 +95,11 @@ class UpstreamConnection:
     @property
     def timeout_s(self) -> float:
         return self.config.timeout_s or self.limits.request_timeout_s
+
+    @property
+    def http(self) -> HttpClientTransport | None:
+        t = self._transport
+        return t if isinstance(t, HttpClientTransport) else None
 
     @property
     def alive(self) -> bool:
@@ -154,10 +164,16 @@ class UpstreamConnection:
             )
             tg.start_soon(t.drain_stderr)
             return t
-        raise ShieldError(
-            ShieldErrorCode.UPSTREAM_UNAVAILABLE,
-            f"upstream '{self.name}': HTTP upstreams arrive in M3",
+        assert isinstance(cfg, HttpUpstream)
+        h = HttpClientTransport(
+            self.name,
+            cfg.url,
+            {k: v.get_secret_value() for k, v in cfg.headers.items()},
+            max_bytes=self.limits.max_message_bytes,
+            connect_timeout_s=self.limits.connect_timeout_s,
         )
+        h.start(tg)
+        return h
 
     def close(self, reason: str) -> None:
         if not self.closed.is_set():
@@ -310,19 +326,21 @@ class UpstreamConnection:
                 self._tg.start_soon(self._on_notification, msg)
         elif kind == "request":
             assert isinstance(msg, dict)
+            related = msg.pop(RELATED_REQUEST_KEY, None)
+            p = self._pending.get(related) if isinstance(related, str | int) else None
             if self._tg is not None:
-                self._tg.start_soon(self._answer_server_request, msg)
+                self._tg.start_soon(self._answer_server_request, msg, p.tag if p else None)
         else:
             log.warning("upstream %s sent an invalid JSON-RPC message; dropped", self.name)
 
-    async def _answer_server_request(self, msg: JSONObject) -> None:
+    async def _answer_server_request(self, msg: JSONObject, tag: object | None) -> None:
         """Legacy upstreams may send requests (sampling, elicitation, roots, ping)."""
         rid = msg["id"]
         if msg["method"] == "ping":
             reply = jsonrpc.result(rid, {})
         elif self._on_server_request is not None:
             try:
-                reply = await self._on_server_request(msg)
+                reply = await self._on_server_request(msg, tag)
             except ShieldError as e:
                 reply = jsonrpc.shield_error(rid, e)
         else:
@@ -352,11 +370,11 @@ class UpstreamConnection:
         await self.send_raw(jsonrpc.notification(method, params))
 
     async def _roundtrip(
-        self, method: str, params: JSONObject | None, *, timeout_s: float
+        self, method: str, params: JSONObject | None, *, timeout_s: float, tag: object | None = None
     ) -> JSONObject:
         """Send a request and wait for its response (result *or* error message)."""
         rid = next(self._ids)
-        pending = _Pending(method)
+        pending = _Pending(method, tag)
         self._pending[rid] = pending
         try:
             await self.send_raw(jsonrpc.request(rid, method, params))
@@ -384,13 +402,22 @@ class UpstreamConnection:
                     )
             raise
 
-    async def request(self, method: str, params: JSONObject | None) -> JSONObject:
+    async def request(
+        self,
+        method: str,
+        params: JSONObject | None,
+        *,
+        timeout_s: float | None = None,
+        tag: object | None = None,
+    ) -> JSONObject:
         """Forward a request. Returns the upstream's raw ``result`` object.
 
         Upstream JSON-RPC errors are re-raised as :class:`UpstreamRPCError` so the
         caller can relay them unchanged.
         """
-        resp = await self._roundtrip(method, params, timeout_s=self.timeout_s)
+        resp = await self._roundtrip(
+            method, params, timeout_s=self.timeout_s if timeout_s is None else timeout_s, tag=tag
+        )
         if "error" in resp:
             raise UpstreamRPCError(_as_dict(resp["error"]))
         res = resp.get("result")
@@ -402,12 +429,8 @@ class UpstreamConnection:
         return res
 
 
-class UpstreamRPCError(Exception):
+class UpstreamRPCError(jsonrpc.JsonRpcError):
     """The upstream answered with a JSON-RPC error object (relayed as-is)."""
-
-    def __init__(self, error: JSONObject) -> None:
-        super().__init__(str(error.get("message", "upstream error")))
-        self.error = error
 
 
 def _as_dict(v: Any) -> JSONObject:

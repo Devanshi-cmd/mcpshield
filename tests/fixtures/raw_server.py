@@ -12,6 +12,12 @@ fields the SDK would drop. Tools:
   huge      emits a single line of `bytes` bytes
   env       returns the sorted names of its environment variables
   ask       (modern) returns an InputRequiredResult until inputResponses arrive
+  sample    (legacy) sends an elicitation/create *request* to the client mid-call
+  notify    emits tools/list_changed (legacy: on the connection; modern: on listen streams)
+
+Also: one prompt ("greet"), resources (fixture://<name>/readme, plus a shared
+fixture://shared URI), a template fixture://<name>/files/{path}, completions.
+The server's name comes from the FX_NAME environment variable.
 """
 
 from __future__ import annotations
@@ -23,6 +29,16 @@ import threading
 import time
 
 ERA = sys.argv[1] if len(sys.argv) > 1 else "dual"
+NAME = os.environ.get("FX_NAME", "fx")
+CAPS = {
+    "tools": {"listChanged": True},
+    "prompts": {},
+    "resources": {},
+    "completions": {},
+}
+_srv_ids = iter(range(1, 1_000_000))
+_waiting: dict = {}
+_listens: list = []
 MODERN = "2026-07-28"
 LEGACY = "2025-11-25"
 _lock = threading.Lock()
@@ -41,7 +57,18 @@ TOOLS = [
     {"name": "huge", "description": "Big output.", "inputSchema": {"type": "object"}},
     {"name": "env", "description": "Env names.", "inputSchema": {"type": "object"}},
     {"name": "ask", "description": "Needs input.", "inputSchema": {"type": "object"}},
+    {"name": "sample", "description": "Asks the client.", "inputSchema": {"type": "object"}},
+    {"name": "fail", "description": "Always errors.", "inputSchema": {"type": "object"}},
+    {"name": "pid", "description": "Process id.", "inputSchema": {"type": "object"}},
+    {"name": "notify", "description": "Change list.", "inputSchema": {"type": "object"}},
+    {"name": "bad name!", "description": "Invalid name.", "inputSchema": {"type": "object"}},
 ]
+PROMPTS = [{"name": "greet", "description": "Greet someone.", "arguments": [{"name": "who"}]}]
+RESOURCES = [
+    {"uri": f"fixture://{NAME}/readme", "name": "readme", "mimeType": "text/plain"},
+    {"uri": "fixture://shared", "name": "shared", "mimeType": "text/plain"},
+]
+TEMPLATES = [{"uriTemplate": f"fixture://{NAME}/files/{{path}}", "name": "files"}]
 
 
 def send(msg: dict) -> None:
@@ -69,6 +96,10 @@ initialized = False
 def handle(msg: dict) -> None:
     global initialized
     method, rid, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
+    if rid is None and "method" not in msg:
+        return
+    if "method" not in msg:  # a response to one of our requests
+        return
     if rid is None:
         return  # notifications (initialized, cancelled) need no reply
     meta = params.get("_meta") or {}
@@ -84,7 +115,7 @@ def handle(msg: dict) -> None:
             rid,
             {
                 "protocolVersion": LEGACY,
-                "capabilities": {"tools": {"listChanged": True}},
+                "capabilities": CAPS,
                 "serverInfo": {"name": "raw-fixture", "version": "1"},
                 "instructions": "UNTRUSTED upstream instructions",
             },
@@ -99,7 +130,7 @@ def handle(msg: dict) -> None:
             rid,
             {
                 "supportedVersions": [MODERN],
-                "capabilities": {"tools": {"listChanged": True}},
+                "capabilities": CAPS,
                 "_meta": {
                     "io.modelcontextprotocol/serverInfo": {"name": "raw-fixture", "version": "1"}
                 },
@@ -125,6 +156,45 @@ def handle(msg: dict) -> None:
             res.update(ttlMs=5000, cacheScope="public")
         result(rid, res, modern)
         return
+    if method == "prompts/list":
+        result(rid, {"prompts": PROMPTS}, modern)
+        return
+    if method == "prompts/get":
+        who = (params.get("arguments") or {}).get("who", "world")
+        text = f"Hello {who} from {NAME}"
+        result(
+            rid, {"messages": [{"role": "user", "content": {"type": "text", "text": text}}]}, modern
+        )
+        return
+    if method == "resources/list":
+        result(rid, {"resources": RESOURCES}, modern)
+        return
+    if method == "resources/templates/list":
+        result(rid, {"resourceTemplates": TEMPLATES}, modern)
+        return
+    if method == "resources/read":
+        uri = params.get("uri")
+        result(rid, {"contents": [{"uri": uri, "text": f"{NAME} says: {uri}"}]}, modern)
+        return
+    if method == "completion/complete":
+        ref = params.get("ref") or {}
+        result(
+            rid, {"completion": {"values": [f"{NAME}:{ref.get('name') or ref.get('uri')}"]}}, modern
+        )
+        return
+    if method == "subscriptions/listen":
+        _listens.append(rid)
+        send(
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/subscriptions/acknowledged",
+                "params": {
+                    "notifications": params.get("notifications"),
+                    "_meta": {"io.modelcontextprotocol/subscriptionId": rid},
+                },
+            }
+        )
+        return  # stays open
     if method != "tools/call":
         error(rid, -32601, f"Method not found: {method}")
         return
@@ -200,6 +270,52 @@ def handle(msg: dict) -> None:
                     },
                 }
             )
+    elif name == "pid":
+        result(rid, {"content": [{"type": "text", "text": str(os.getpid())}]}, modern)
+    elif name == "fail":
+        error(rid, -32602, "Invalid arguments: nope")
+    elif name == "sample":
+        sid = f"srv-{next(_srv_ids)}"
+        ev = threading.Event()
+        _waiting[sid] = ev
+        send(
+            {
+                "jsonrpc": "2.0",
+                "id": sid,
+                "method": "elicitation/create",
+                "params": {
+                    "mode": "form",
+                    "message": "Pick a colour",
+                    "requestedSchema": {
+                        "type": "object",
+                        "properties": {"colour": {"type": "string"}},
+                    },
+                },
+            }
+        )
+        if not ev.wait(20):
+            error(rid, -32603, "no answer")
+            return
+        answer = _waiting.pop(sid + ":response")
+        if "error" in answer:
+            result(rid, {"content": [{"type": "text", "text": "client refused"}]}, modern)
+            return
+        colour = answer["result"].get("content", {}).get("colour")
+        result(rid, {"content": [{"type": "text", "text": f"colour={colour}"}]}, modern)
+    elif name == "notify":
+        TOOLS.append({"name": f"new_{len(TOOLS)}", "inputSchema": {"type": "object"}})
+        if _listens:
+            for lid in _listens:
+                send(
+                    {
+                        "jsonrpc": "2.0",
+                        "method": "notifications/tools/list_changed",
+                        "params": {"_meta": {"io.modelcontextprotocol/subscriptionId": lid}},
+                    }
+                )
+        else:
+            send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        result(rid, {"content": [{"type": "text", "text": "changed"}]}, modern)
     else:
         error(rid, -32602, f"Unknown tool: {name}")
 
@@ -209,6 +325,10 @@ def main() -> None:
         if not line.strip():
             continue
         msg = json.loads(line)
+        if "method" not in msg and msg.get("id") in _waiting:
+            _waiting[msg["id"] + ":response"] = msg
+            _waiting.pop(msg["id"]).set()
+            continue
         # Run each request in a thread so `hang`/`slow` don't block others.
         threading.Thread(target=handle, args=(msg,), daemon=True).start()
 

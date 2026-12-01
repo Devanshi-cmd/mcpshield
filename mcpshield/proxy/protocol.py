@@ -11,7 +11,7 @@ fields are added. Everything else in the message is forwarded untouched.
 from __future__ import annotations
 
 import copy
-from typing import Any, Literal
+from typing import Literal
 
 from mcpshield import LEGACY_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSIONS, __version__
 from mcpshield.proxy.jsonrpc import JSONObject
@@ -130,22 +130,20 @@ def for_downstream(result: JSONObject, *, method: str, downstream_era: Era) -> J
     return result
 
 
-#: Sub-capabilities the gateway can actually deliver. ``listChanged`` and
-#: ``subscribe`` need the gateway's own ``subscriptions/listen`` (M3), so they
-#: are not advertised yet: advertising them makes modern clients open a listen
-#: stream we can't serve.
-GATEWAY_SUB_CAPABILITIES: frozenset[str] = frozenset()
+def gateway_capabilities(upstream_caps: list[JSONObject]) -> JSONObject:
+    """What the gateway advertises, given its upstreams' capabilities.
 
-
-def merge_capabilities(caps: list[JSONObject]) -> JSONObject:
-    """Union of upstream server capabilities that the gateway can proxy."""
-    out: JSONObject = {}
-    for c in caps:
-        for feature in ("tools", "prompts", "resources", "completions"):
-            if feature in c:
-                merged: dict[str, Any] = out.setdefault(feature, {})
-                if isinstance(c[feature], dict):
-                    for k, v in c[feature].items():
-                        if k in GATEWAY_SUB_CAPABILITIES and v is True:
-                            merged[k] = True
+    ``listChanged`` is always offered: the gateway itself emits the change
+    notifications (after re-checking the new lists), via ``subscriptions/listen``
+    for modern clients and pushes for legacy ones. ``resources.subscribe`` is
+    not offered. Tools are always advertised so a client keeps the gateway
+    registered (and gets explicit per-call errors) even if every upstream is down.
+    """
+    out: JSONObject = {"tools": {"listChanged": True}}
+    if any("prompts" in c for c in upstream_caps):
+        out["prompts"] = {"listChanged": True}
+    if any("resources" in c for c in upstream_caps):
+        out["resources"] = {"listChanged": True}
+    if any("completions" in c for c in upstream_caps):
+        out["completions"] = {}
     return out

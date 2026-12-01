@@ -107,20 +107,30 @@ def run(
     http: Annotated[bool, typer.Option("--http", help="Serve MCP over Streamable HTTP.")] = False,
     log_level: Annotated[str, typer.Option(help="Log level (logs go to stderr).")] = "INFO",
 ) -> None:
-    """Run the gateway."""
+    """Run the gateway (stdio by default; --http for Streamable HTTP; both may be combined)."""
     cfg = _load(config)
-    if http:
-        _not_yet("M3 (Streamable HTTP)")
-    if not cfg.downstream.stdio.enabled:
+    if not stdio and not http:
+        stdio = True
+    if stdio and not cfg.downstream.stdio.enabled:
         err.print("[red]error:[/red] downstream.stdio.enabled is false")
         raise typer.Exit(code=1)
+    if http and not cfg.auth.api_keys:
+        err.print(
+            "[yellow]warning:[/yellow] no auth.api_keys configured: every HTTP request "
+            "will be rejected (create one with 'mcpshield keys new')"
+        )
     import anyio
 
-    from mcpshield.proxy.gateway import configure_logging, run_stdio
+    from mcpshield.proxy.gateway import configure_logging, serve
 
     configure_logging(log_level.upper())
-    with contextlib.suppress(KeyboardInterrupt):
-        anyio.run(run_stdio, cfg)
+    try:
+        with contextlib.suppress(KeyboardInterrupt):
+            anyio.run(lambda: serve(cfg, stdio=stdio, http=http))
+    except OSError as e:
+        err.print(f"[red]error:[/red] {e}")
+        sys.stderr.flush()
+        os._exit(1)
     # Upstreams are shut down by now. Exit without joining the worker thread
     # that may still be blocked reading our stdin (it can't be interrupted),
     # otherwise the client would have to escalate to SIGKILL.

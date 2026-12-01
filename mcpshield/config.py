@@ -77,6 +77,16 @@ class Limits(_Strict):
     request_timeout_s: float = Field(default=60.0, gt=0, le=3600)
     connect_timeout_s: float = Field(default=20.0, gt=0, le=600)
     max_in_flight_per_client: int = Field(default=32, ge=1, le=10_000)
+    #: Circuit breaker: after this many consecutive failures (failed starts or
+    #: crashes) of one upstream for one client, stop retrying for a cool-down
+    #: that doubles on each further failure (capped at 10 minutes).
+    breaker_threshold: int = Field(default=3, ge=1, le=100)
+    breaker_cooldown_s: float = Field(default=15.0, gt=0, le=600)
+    #: How long a call parked by the cross-era bridge waits for the client's retry.
+    parked_call_ttl_s: float = Field(default=300.0, gt=0, le=3600)
+    #: Pagination guard when the gateway collects an upstream's full list.
+    max_list_pages: int = Field(default=50, ge=1, le=1000)
+    max_list_items: int = Field(default=5000, ge=1, le=100_000)
 
 
 # --------------------------------------------------------------------------- downstream

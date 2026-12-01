@@ -69,7 +69,7 @@ def _init_and_call(p: subprocess.Popen[str]) -> None:
             "jsonrpc": "2.0",
             "id": 2,
             "method": "tools/call",
-            "params": {"name": "echo", "arguments": {}},
+            "params": {"name": "fx__echo", "arguments": {}},
         },
     )
     assert "result" in resp

@@ -28,6 +28,21 @@ UNSUPPORTED_PROTOCOL_VERSION = -32022  # MCP 2026-07-28
 MessageKind = Literal["request", "notification", "response", "invalid"]
 
 
+class JsonRpcError(Exception):
+    """An error to send to the peer exactly as given (a JSON-RPC error object)."""
+
+    def __init__(self, error: JSONObject) -> None:
+        super().__init__(str(error.get("message", "error")))
+        self.error = error
+
+    @classmethod
+    def of(cls, code: int, message: str, data: Any = None) -> JsonRpcError:
+        err: JSONObject = {"code": code, "message": message}
+        if data is not None:
+            err["data"] = data
+        return cls(err)
+
+
 class MessageTooLarge(Exception):
     """A single framed message exceeded the configured size limit."""
 

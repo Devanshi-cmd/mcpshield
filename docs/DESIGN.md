@@ -21,10 +21,22 @@ all in the message path:
    rule 4 (message size cap).
 
 So `mcpshield/proxy/` works on raw JSON objects over its own size-capped
-newline framing (`framing.py`, `transports.py`). Where the SDK is still used:
-`mcp_types` for typed *reads*, the Streamable HTTP client transport for HTTP
-upstreams (M3; it yields raw-dict JSON-RPC envelopes), `MCPServer` for the
-attack-lab servers, and `mcp.Client` in the demo agent.
+newline framing (`framing.py`, `transports.py`). The HTTP upstream transport
+(`http_client.py`, httpx) is raw for the same reasons: the SDK's
+`streamable_http_client` yields typed messages and doesn't cap JSON bodies.
+
+Where the SDK *is* used:
+- the HTTP front-end validates every modern request with the SDK's own
+  envelope/header ladder (`mcp.shared.inbound.classify_inbound_request`,
+  `find_duplicated_routing_header`), so it rejects exactly what a compliant
+  server rejects;
+- `x-mcp-header` validation and `Mcp-Param-*` mirroring
+  (`find_invalid_x_mcp_header`, `x_mcp_header_map`, `mcp_param_headers`) and
+  the `Mcp-Name` header codec;
+- tests run the real SDK on both sides: `MCPServer` (Streamable HTTP, both
+  eras) as an upstream, and `mcp.Client` (modern and legacy modes) against
+  the gateway's HTTP endpoint;
+- `MCPServer` for the attack-lab servers and `mcp.Client` in the demo agent.
 
 ## Findings from real clients (M2)
 
@@ -82,15 +94,39 @@ stdio → the downstream connection; legacy HTTP → `Mcp-Session-Id`;
 modern HTTP → identity + optional `X-MCPShield-Conversation` header, else
 identity with a sliding time window.
 
+## Circuit breaker and idle reaping
+
+Per client and upstream: after `limits.breaker_threshold` consecutive
+failures (failed start, or a connection that died unexpectedly), calls fail
+fast with `UPSTREAM_UNAVAILABLE` + `retryAfterMs` for
+`breaker_cooldown_s`, doubling on each further failure (cap 10 min). A
+successful call resets it. Connections with no calls, no listeners and no
+use for `idle_timeout_s` are closed by a reaper; the next call reconnects.
+
 ## Aggregation and naming
 
 - Tools / prompts are exposed as `<upstream>__<name>`; resources keep their URI
   but are routed by an internal URI→upstream map, with a namespaced URI scheme
   (`mcpshield://<upstream>/<urlencoded original>`) when two upstreams collide.
 - Lists are merged in deterministic order (upstream name, then item name).
+  The gateway collects *all* pages from each upstream (bounded by
+  `max_list_pages`/`max_list_items`) and returns complete lists, so it never
+  issues cursors. List-level extension fields can't survive a merge of
+  several upstreams' lists and are dropped; item-level fields are kept.
+- Items are **dropped, never repaired**: tool/prompt names outside the spec
+  charset `[A-Za-z0-9_.-]{1,128}` (a homoglyph trick), namespaced names over
+  128 chars, tools with invalid `x-mcp-header` annotations. A call can only
+  target an item the client could have seen in a list.
+- An upstream that is down contributes nothing to lists (the others still
+  work); calls to it get an explicit error.
 - Aggregated list results carry `cacheScope: "private"` (they vary by identity).
 - Quarantined tools are omitted from `tools/list` and rejected on `tools/call`.
-- `x-mcp-header` annotations on upstream tools are validated; invalid tools are dropped.
+- `x-mcp-header` annotations on upstream tools are validated; invalid tools are
+  dropped. For HTTP upstreams the gateway mirrors annotated arguments into
+  `Mcp-Param-*` headers, and always sets `Mcp-Method`/`Mcp-Name` from the body
+  it actually sends.
+- Upstream `instructions` (initialize/discover) are never relayed: they are
+  untrusted text aimed at the model.
 
 ## Request flow
 
@@ -109,9 +145,27 @@ identity with a sliding time window.
 | Upstream era | Client era | Handling |
 |---|---|---|
 | modern (MRTR) | modern | Relay `InputRequiredResult` (inspect `inputRequests`) and the client's retry (inspect `inputResponses`); `requestState` passed through opaque. |
-| legacy (server-initiated request) | legacy | Forward the request to the client whose in-flight call triggered it; inspect both ways. |
-| legacy | modern | **Bridge** (M3): park the upstream call, return `input_required` with a *gateway-sealed* `requestState` (AEAD, bound to identity + tool + args digest + TTL) naming the parked call; on the retry, feed `inputResponses` to the parked upstream request and resume. Parked calls time out ⇒ upstream request answered with an error. |
-| modern (MRTR) | legacy | **Bridge** (M3): gateway receives `InputRequiredResult`, issues real `elicitation/create` / `sampling/createMessage` requests to the legacy client, then retries upstream with the answers. |
+| legacy (server-initiated request) | legacy | Forward the request to the client whose in-flight call triggered it (gateway-assigned request id); inspect both ways. |
+| legacy | modern | **Bridge**: park the upstream call, return `input_required` with a *gateway-sealed* `requestState` naming the parked call; on the retry, feed `inputResponses` to the parked upstream request and resume. Parked calls expire after `parked_call_ttl_s` ⇒ upstream request answered with an error. |
+| modern (MRTR) | legacy | **Bridge**: gateway receives `InputRequiredResult`, issues real `elicitation/create` / `sampling/createMessage` requests to the legacy client, then retries upstream with the answers (max 8 rounds). |
+
+Sealed `requestState` = `mcpshield.v1.<payload>.<HMAC-SHA256>` with a random
+per-process key. The payload is a random parked-call id, the client identity,
+the upstream, a SHA-256 of method + target + arguments, and an expiry. It
+holds no secrets, so integrity (HMAC) rather than encryption is what's needed.
+A tampered state, a different identity, changed arguments or a second retry
+are all rejected.
+
+Which call does a legacy server request belong to? Over HTTP it arrives on
+that call's SSE stream, so the association is exact. stdio carries no
+association, so it goes to the oldest unfinished call on that upstream.
+
+The gateway declares `elicitation` and `sampling` to upstreams on its
+clients' behalf (per request for modern upstreams: the client's own
+declaration, filtered to those two). It **never declares `roots`**:
+answering `roots/list` with the client's workspace roots can silently widen
+what a server lets itself access (the reference filesystem server replaces
+its allowed directories with the client's roots).
 
 Everything in this table is inspected by the same detectors (an elicitation
 message or a sampling prompt from a malicious server is an injection vector)
@@ -122,6 +176,29 @@ and audited.
 - Progress: downstream `progressToken` is forwarded; upstream progress
   notifications are relayed on the originating request's stream.
 - Cancellation: downstream cancel/stream close ⇒ upstream cancel.
+- Progress tokens are swapped for gateway-unique ones on the way up (two HTTP
+  requests from one client may reuse a token) and swapped back on the way down.
 - Change notifications: the gateway subscribes upstream (`subscriptions/listen`
-  or legacy session notifications), re-fetches + re-checks changed lists
-  (rug-pull pinning) and only then notifies downstream listeners.
+  for modern upstreams, connection notifications / the GET stream for legacy
+  ones), invalidates its cached list, runs the change hook (rug-pull re-check
+  from M5) and only then notifies downstream listeners: modern clients on
+  their `subscriptions/listen` stream (tagged with `subscriptionId`), legacy
+  clients by push (stdio, or the legacy HTTP GET stream).
+- `resources/subscribe` and `notifications/message` (deprecated logging) are
+  not offered or relayed.
+
+## HTTP front-end
+
+- Check order, cheapest first, nothing parsed before authentication:
+  Host + `Origin` (DNS rebinding; Host must be loopback when bound to
+  loopback) → API key (`Authorization: Bearer`, compared against SHA-256
+  hashes in constant time; no keys configured ⇒ every request refused) →
+  body size → JSON → modern envelope and routing headers (SDK ladder).
+- Answers are JSON unless something must be streamed first (progress, a listen
+  stream, a server→client request for a legacy client); then SSE with 15 s
+  keep-alive pings. A closed client stream cancels the request upstream.
+- Legacy clients: `initialize` mints an `Mcp-Session-Id` bound to the
+  authenticated identity (another identity's session id ⇒ 404), GET opens
+  the push stream, DELETE ends the session; idle sessions expire after an hour.
+- The listening socket is bound before anything starts, so a busy port is a
+  clean startup error.
