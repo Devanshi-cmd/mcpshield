@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import re
 import time
 from typing import Any
 
 import anyio
 
+from mcpshield.audit.log import AuditLog
 from mcpshield.config import ShieldConfig
 from mcpshield.detect import dlp
 from mcpshield.detect.base import Finding, Report, Verdict
@@ -34,6 +36,7 @@ from mcpshield.proxy.client_upstreams import ClientUpstreams
 from mcpshield.proxy.context import RequestContext
 from mcpshield.proxy.hooks import Hooks
 from mcpshield.proxy.jsonrpc import JSONObject, JsonRpcError
+from mcpshield.ratelimit.limiter import RateLimiter
 from mcpshield.redact import map_strings, mask_patterns, scrub_keys
 from mcpshield.store import StateStore
 
@@ -46,6 +49,16 @@ _KIND_METHOD: dict[str, str] = {
 }
 _RESULT_TEXT_KEYS = ("content", "structuredContent", "contents", "messages")
 APPROVAL_POLL_S = 0.25
+_BLOCK_KINDS = {
+    "policy_denied",
+    "approval_denied",
+    "approval_timeout",
+    "threat_blocked",
+    "rate_limited",
+    "tool_quarantined",
+    "internal_fail_closed",
+    "unauthenticated",
+}
 
 
 def policy_target(method: str, upstream: str, name: str) -> str:
@@ -77,26 +90,135 @@ class Pipeline(Hooks):
         policy: PolicyHolder,
         store: StateStore,
         detection: DetectionEngine | None = None,
+        audit: AuditLog | None = None,
     ) -> None:
         self.config = config
         self.policy = policy
         self.store = store
         self.detection = detection or DetectionEngine(config.detect, store)
+        self.detection.on_review = self._audit_review
+        self.audit = audit
+        self.limiter = RateLimiter(config.rate_limits)
+        self.gateway: Any = None
         #: Woken by an in-process approver (the dashboard) for an instant decision.
         self._approval_events: dict[str, anyio.Event] = {}
 
     @classmethod
     def from_config(cls, config: ShieldConfig) -> Pipeline:
         store = StateStore(config.state.db_path)
-        return cls(config, policy=PolicyHolder(config.policy.file), store=store)
+        audit = AuditLog(config.audit.db_path, payloads=config.audit.payloads)
+        return cls(config, policy=PolicyHolder(config.policy.file), store=store, audit=audit)
+
+    def attach(self, gateway: Any) -> None:
+        self.gateway = gateway
 
     @property
     def detecting(self) -> bool:
         return self.config.detect.enabled
 
     async def background(self) -> None:
-        if self.config.policy.hot_reload and self.policy.path is not None:
-            await self.policy.watch()
+        async with anyio.create_task_group() as tg:
+            if self.config.policy.hot_reload and self.policy.path is not None:
+                tg.start_soon(self.policy.watch)
+            tg.start_soon(self._health_loop)
+            if self.audit is not None:
+                await self._write_audit(kind="system", outcome="started", reason="gateway started")
+
+    async def _health_loop(self, interval_s: float = 3.0) -> None:
+        """Publish upstream health to the state DB (the dashboard may be another process)."""
+        while True:
+            if self.gateway is not None:
+                for identity, cu in list(self.gateway.pool.clients.items()):
+                    try:
+                        await anyio.to_thread.run_sync(
+                            self.store.write_health, identity, cu.health()
+                        )
+                    except Exception:
+                        log.debug("health snapshot failed", exc_info=True)
+            await anyio.sleep(interval_s)
+
+    # ------------------------------------------------------------------ audit
+
+    async def _write_audit(self, **fields: Any) -> None:
+        if self.audit is None:
+            return
+        try:
+            await anyio.to_thread.run_sync(lambda: self.audit.append(**fields) if self.audit else 0)
+        except Exception:
+            # The audit log failing must not take the gateway down; it is logged loudly.
+            log.exception("audit write failed")
+
+    def _audit_review(self, review: Any) -> None:
+        """Called (in a worker thread) when a tool gets quarantined."""
+        if self.audit is None:
+            return
+        top = review.report.top()
+        try:
+            self.audit.append(
+                kind="tool_review",
+                method="tools/list" if review.kind == "tools" else "prompts/list",
+                upstream=review.upstream,
+                target=f"{review.upstream}__{review.name}",
+                outcome="quarantined",
+                rule_id=top.rule_id if top else None,
+                reason=review.reason,
+                findings=[f.to_dict() for f in review.report.findings],
+            )
+        except Exception:
+            log.exception("audit write failed")
+
+    async def on_request(self, ctx: RequestContext, params: JSONObject | None) -> None:
+        hit = self.limiter.check(ctx.identity)
+        if hit is not None:
+            ctx.extra["rate_limit"] = hit.limit_id
+            raise ShieldError(
+                ShieldErrorCode.RATE_LIMITED,
+                f"rate limit '{hit.limit_id}' ({hit.rate}) exceeded; "
+                f"retry in {hit.retry_after_s:.1f}s",
+                rule_id=hit.limit_id,
+                data={"retryAfterMs": math.ceil(hit.retry_after_s * 1000)},
+            )
+
+    async def on_response(self, ctx: RequestContext, reply: JSONObject, latency_ms: float) -> None:
+        if self.audit is None or ctx.method in ("initialize", "ping", "logging/setLevel"):
+            return
+        err = reply.get("error") if isinstance(reply.get("error"), dict) else None
+        data = err.get("data") if err and isinstance(err.get("data"), dict) else {}
+        decision: Decision | None = ctx.extra.get("decision")
+        target = ctx.extra.get("policy_target") or (ctx.target or {}).get("name")
+        if err is None:
+            outcome = "allowed"
+            if ctx.extra.get("wrapped"):
+                outcome = "wrapped"
+            elif (decision is not None and decision.action == "redact") or ctx.extra.get(
+                "redacted_arguments"
+            ):
+                outcome = "redacted"
+            if ctx.extra.get("findings"):
+                outcome = outcome if outcome != "allowed" else "flagged"
+        elif data.get("gateway") == "mcpshield" and data.get("kind") in _BLOCK_KINDS:
+            outcome = "blocked"
+        else:
+            outcome = "error"
+        await self._write_audit(
+            kind="request",
+            identity=ctx.identity,
+            transport=ctx.transport,
+            conversation=ctx.conversation,
+            method=ctx.method,
+            upstream=(ctx.target or {}).get("upstream"),
+            target=target,
+            request_id=ctx.request_id,
+            outcome=outcome,
+            action=decision.action if decision else None,
+            rule_id=data.get("ruleId") or (decision.rule_label if decision else None),
+            error_code=err.get("code") if err else None,
+            reason=(err.get("message") if err else (decision.reason if decision else None)),
+            findings=ctx.extra.get("findings"),
+            latency_ms=latency_ms,
+            arguments=ctx.extra.get("arguments"),
+            result=reply.get("result"),
+        )
 
     # ------------------------------------------------------------------ lists
 
@@ -174,6 +296,19 @@ class Pipeline(Hooks):
         name = str(target.get("name") or params.get("name") or params.get("uri") or "")
         args = params.get("arguments")
         arguments: dict[str, Any] = args if isinstance(args, dict) else {}
+        ctx.extra["arguments"] = arguments
+        # Rate limits come before policy (cheapest checks first).
+        hit = self.limiter.check(
+            ctx.identity, upstream=upstream, tool=policy_target(ctx.method, upstream, name)
+        )
+        if hit is not None:
+            raise ShieldError(
+                ShieldErrorCode.RATE_LIMITED,
+                f"rate limit '{hit.limit_id}' ({hit.rate}) exceeded; "
+                f"retry in {hit.retry_after_s:.1f}s",
+                rule_id=hit.limit_id,
+                data={"retryAfterMs": math.ceil(hit.retry_after_s * 1000)},
+            )
         req = PolicyRequest(
             identity=ctx.identity,
             method=ctx.method,
@@ -440,6 +575,16 @@ class Pipeline(Hooks):
                 a = await anyio.to_thread.run_sync(self.store.get_approval, aid)
                 if a is not None and a.status == "approved":
                     log.info("approval %s granted by %s", aid, a.decided_by)
+                    await self._write_audit(
+                        kind="approval",
+                        identity=req.identity,
+                        method=req.method,
+                        upstream=req.upstream,
+                        target=req.target,
+                        outcome="approved",
+                        rule_id=decision.rule_id,
+                        reason=f"approved by {a.decided_by}" + (f": {a.note}" if a.note else ""),
+                    )
                     return
                 if a is not None and a.status == "denied":
                     raise ShieldError(

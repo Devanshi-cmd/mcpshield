@@ -1,0 +1,20 @@
+{% if not items %}<p class="empty">No detections yet.</p>{% endif %}
+{% for d in items %}
+<article class="detection {{ 'bad' if d.outcome in ('blocked','quarantined') else 'warn' }}">
+  <header>
+    <span class="badge {{ 'bad' if d.outcome in ('blocked','quarantined') else 'warn' }}">{{ d.outcome }}</span>
+    <strong class="mono">{{ d.target or d.method }}</strong>
+    <span class="muted">{{ d.identity or "" }} · {{ d.ts|ago }}{% if d.rule_id %} · <code>{{ d.rule_id }}</code>{% endif %}</span>
+  </header>
+  {% if d.reason %}<p class="reason">{{ d.reason }}</p>{% endif %}
+  {% for f in d.findings[:5] %}
+    <div class="finding">
+      <span class="badge {{ 'bad' if f.verdict == 'malicious' else 'warn' }}">{{ f.detector }}</span>
+      <code>{{ f.ruleId }}</code> <span>{{ f.message }}</span> <span class="muted">score {{ f.score }}</span>
+      {% for e in f.evidence[:2] %}
+        <div class="evidence">{{ e.snippet|highlight }} <span class="muted">— {{ e.location }}{% if e.via != "plain" %}, revealed via <b>{{ e.via }}</b>{% endif %}</span></div>
+      {% endfor %}
+    </div>
+  {% endfor %}
+</article>
+{% endfor %}

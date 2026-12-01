@@ -16,9 +16,13 @@ if TYPE_CHECKING:
     from mcpshield.proxy.catalog import Kind
     from mcpshield.proxy.client_upstreams import ClientUpstreams
     from mcpshield.proxy.context import RequestContext
+    from mcpshield.proxy.core import Gateway
 
 
 class Hooks:
+    def attach(self, gateway: Gateway) -> None:
+        """Called once when the gateway starts (gives access to live state)."""
+
     async def background(self) -> None:
         """Long-running work (policy hot reload...), run in the gateway's task group."""
 

@@ -29,6 +29,7 @@ from mcpshield.config import (
 )
 
 if TYPE_CHECKING:
+    from mcpshield.audit.log import AuditLog
     from mcpshield.store import StateStore
 
 # stdout is reserved for MCP traffic when running as a stdio server, so all
@@ -453,19 +454,82 @@ def tools_diff(
     out.print(Syntax(diff(pin.definition, pin.pending_definition, tool), "diff", word_wrap=True))
 
 
+def _audit(config: Path) -> AuditLog:
+    from mcpshield.audit.log import AuditLog
+
+    cfg = _load(config)
+    if not cfg.audit.db_path.exists():
+        err.print(f"[red]error:[/red] no audit log at {cfg.audit.db_path}")
+        raise typer.Exit(code=1)
+    return AuditLog(cfg.audit.db_path, payloads=cfg.audit.payloads)
+
+
 @audit_app.command("verify")
-def audit_verify(config: ConfigOpt = DEFAULT_CONFIG_PATH) -> None:
+def audit_verify(
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    expect_head: Annotated[
+        str | None,
+        typer.Option(help="Also require this head hash (anchored earlier) to detect truncation."),
+    ] = None,
+) -> None:
     """Verify the audit log hash chain (detects edits and deletions)."""
-    _not_yet("M7")
+    log = _audit(config)
+    res = log.verify()
+    if not res.ok:
+        err.print(
+            f"[red]✗ audit log TAMPERED[/red] at record #{res.first_bad_seq}: {res.problem} "
+            f"(checked {res.count} records)"
+        )
+        raise typer.Exit(code=1)
+    if expect_head is not None:
+        heads = {r["hash"] for r in log.iter_all()}
+        if expect_head not in heads:
+            err.print(
+                "[red]✗ the anchored head hash is not in the log (records were removed)[/red]"
+            )
+            raise typer.Exit(code=1)
+    out.print(f"[green]✓[/green] audit log intact: {res.count} records, head {res.head}")
 
 
 @audit_app.command("export")
 def audit_export(
-    output: Annotated[Path, typer.Option("--out", "-o", help="Output .jsonl file.")],
+    output: Annotated[Path, typer.Option("--out", "-o", help="Output .jsonl file ('-' = stdout).")],
     config: ConfigOpt = DEFAULT_CONFIG_PATH,
 ) -> None:
-    """Export the audit log as JSON Lines."""
-    _not_yet("M7")
+    """Export the audit log as JSON Lines (records include their hashes)."""
+    import json
+
+    log = _audit(config)
+    n = 0
+    if str(output) == "-":
+        for row in log.iter_all():
+            sys.stdout.write(json.dumps(row, ensure_ascii=False) + "\n")
+            n += 1
+    else:
+        with output.open("w", encoding="utf-8") as f:
+            for row in log.iter_all():
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                n += 1
+        out.print(f"Wrote {n} records to {output}")
+
+
+@app.command()
+def dashboard(
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    port: Annotated[int | None, typer.Option(help="Port (default: dashboard.port).")] = None,
+) -> None:
+    """Serve the dashboard on its own (reads the audit log and state database)."""
+    import anyio
+
+    from mcpshield.dashboard.app import new_state, serve_dashboard
+    from mcpshield.proxy.gateway import configure_logging
+
+    cfg = _load(config)
+    if port is not None:
+        cfg = cfg.model_copy(update={"dashboard": cfg.dashboard.model_copy(update={"port": port})})
+    configure_logging("WARNING")
+    with contextlib.suppress(KeyboardInterrupt):
+        anyio.run(serve_dashboard, new_state(cfg))
 
 
 @app.command()

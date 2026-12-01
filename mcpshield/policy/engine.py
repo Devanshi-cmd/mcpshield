@@ -274,9 +274,8 @@ def evaluate(policy: Policy, req: PolicyRequest, *, explain: bool = False) -> De
             approval_timeout_s=rule.approval_timeout_s or policy.approval_timeout_s,
             trace=tuple(trace),
         )
-    return Decision(
-        action=policy.default, rule_id=None, reason=policy.default_reason, trace=tuple(trace)
-    )
+    reason = policy.default_reason if policy.default == "deny" else "allowed by the policy default"
+    return Decision(action=policy.default, rule_id=None, reason=reason, trace=tuple(trace))
 
 
 def visible(policy: Policy, identity: str, method: str, upstream: str, target: str) -> bool:

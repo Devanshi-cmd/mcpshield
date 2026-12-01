@@ -1,0 +1,434 @@
+"""The MCPShield dashboard (Starlette, server-rendered HTML + HTMX).
+
+It reads the audit log and the state database, so it works both inside the
+gateway process (``mcpshield run`` serves it when ``dashboard.enabled``) and
+as a separate process (``mcpshield dashboard``), e.g. while ``mcpshield demo``
+writes to the same audit log.
+
+Security: the dashboard can approve tool calls, so it is not open to anyone
+who can reach the port. It binds to loopback by default; every request must
+carry the access token (a cookie, set by the login URL printed at start); the
+Host header must be loopback (DNS rebinding); and state-changing requests
+must come from the dashboard's own origin (CSRF).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import hmac
+import html
+import json
+import logging
+import re
+import secrets
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import anyio
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from mcpshield import __version__
+from mcpshield.audit.log import AuditLog
+from mcpshield.config import ShieldConfig
+from mcpshield.store import PinStore, StateStore
+
+log = logging.getLogger(__name__)
+
+HERE = Path(__file__).parent
+COOKIE = "mcpshield_dashboard"
+_LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+BLOCKED = {"blocked", "quarantined"}
+FLAGGED = {"flagged", "wrapped", "redacted"}
+
+
+@dataclass
+class DashboardState:
+    config: ShieldConfig
+    audit: AuditLog
+    store: StateStore
+    token: str
+    #: The in-process pipeline, when served by the gateway (instant approval wake-up).
+    pipeline: Any = None
+    started: float = field(default_factory=time.time)
+
+    @property
+    def pins(self) -> PinStore:
+        return PinStore(self.store)
+
+
+# --------------------------------------------------------------------------- template helpers
+
+
+def _ago(ts: float | None) -> str:
+    if not ts:
+        return "-"
+    d = max(0.0, time.time() - ts)
+    if d < 60:
+        return f"{d:.0f}s ago"
+    if d < 3600:
+        return f"{d / 60:.0f}m ago"
+    if d < 86400:
+        return f"{d / 3600:.0f}h ago"
+    return f"{d / 86400:.0f}d ago"
+
+
+def _clock(ts: float | None) -> str:
+    return time.strftime("%H:%M:%S", time.localtime(ts)) if ts else "-"
+
+
+def _highlight(snippet: str, needle_re: str | None = None) -> Markup:
+    """Escape a snippet and <mark> the suspicious part (best effort)."""
+    esc = html.escape(snippet)
+    pattern = needle_re or (
+        r"(ignore[^.]{0,60}?instructions?|&lt;/?\s*(important|system)[^&]*&gt;|do not (tell|mention)[^.]{0,40}|"
+        r"~?/?\.(ssh|env|aws)[\w/.-]*|id_rsa|https?://[^\s&]+|bcc|[A-Za-z0-9_-]+\*\*\*\*|send[^.]{0,30}?to)"
+    )
+    try:
+        # Safe: the snippet is HTML-escaped first; only our own <mark> tags are added.
+        return Markup(  # noqa: S704
+            re.sub(pattern, lambda m: f"<mark>{m.group(0)}</mark>", esc, flags=re.IGNORECASE)
+        )
+    except re.error:
+        return Markup(esc)  # noqa: S704 - already escaped
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2) if value is not None else ""
+
+
+def build_templates() -> Environment:
+    env = Environment(
+        loader=FileSystemLoader(HERE / "templates"),
+        autoescape=select_autoescape(["html"]),
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters["ago"] = _ago
+    env.filters["clock"] = _clock
+    env.filters["highlight"] = _highlight
+    env.filters["pretty"] = _json
+    env.globals["version"] = __version__
+    return env
+
+
+# --------------------------------------------------------------------------- data
+
+
+def outcome_class(outcome: str | None) -> str:
+    if outcome in BLOCKED:
+        return "bad"
+    if outcome in FLAGGED:
+        return "warn"
+    if outcome in ("error",):
+        return "err"
+    if outcome in ("pending",):
+        return "pending"
+    return "ok"
+
+
+def usage(audit: AuditLog, minutes: int = 60) -> dict[str, Any]:
+    """Per-client call counts per minute (allowed vs blocked) for the last hour."""
+    since = time.time() - minutes * 60
+    rows = audit.query(
+        "SELECT identity, ts, outcome FROM audit WHERE kind = 'request' AND ts > ? AND identity IS NOT NULL",
+        (since,),
+    )
+    per: dict[str, dict[str, Any]] = {}
+    now_min = int(time.time() // 60)
+    for r in rows:
+        u = per.setdefault(
+            r["identity"],
+            {"total": 0, "blocked": 0, "flagged": 0, "buckets": [[0, 0] for _ in range(minutes)]},
+        )
+        idx = minutes - 1 - (now_min - int(r["ts"] // 60))
+        if not 0 <= idx < minutes:
+            continue
+        u["total"] += 1
+        bad = r["outcome"] in BLOCKED
+        u["blocked"] += int(bad)
+        u["flagged"] += int(r["outcome"] in FLAGGED)
+        u["buckets"][idx][1 if bad else 0] += 1
+    for u in per.values():
+        u["peak"] = max([a + b for a, b in u["buckets"]] + [1])
+    return dict(sorted(per.items()))
+
+
+def detections(audit: AuditLog, limit: int = 60) -> list[dict[str, Any]]:
+    rows = audit.query(
+        "SELECT * FROM audit WHERE findings IS NOT NULL OR outcome IN ('blocked','quarantined') "
+        "ORDER BY seq DESC LIMIT ?",
+        (limit,),
+    )
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["findings"] = json.loads(d["findings"]) if d.get("findings") else []
+        out.append(d)
+    return out
+
+
+def stats(audit: AuditLog) -> dict[str, int]:
+    since = time.time() - 86400
+    rows = audit.query(
+        "SELECT outcome, COUNT(*) AS n FROM audit WHERE ts > ? AND kind IN ('request','tool_review') GROUP BY outcome",
+        (since,),
+    )
+    by = {r["outcome"]: r["n"] for r in rows}
+    return {
+        "total": sum(by.values()),
+        "allowed": by.get("allowed", 0),
+        "blocked": sum(by.get(k, 0) for k in BLOCKED),
+        "flagged": sum(by.get(k, 0) for k in FLAGGED),
+    }
+
+
+# --------------------------------------------------------------------------- app
+
+
+def create_app(state: DashboardState) -> Starlette:
+    env = build_templates()
+
+    def render(name: str, request: Request, **ctx: Any) -> HTMLResponse:
+        tpl = env.get_template(name)
+        return HTMLResponse(tpl.render(request=request, state=state, **ctx))
+
+    def guard(
+        handler: Callable[[Request], Awaitable[Response]],
+    ) -> Callable[[Request], Awaitable[Response]]:
+        async def wrapped(request: Request) -> Response:
+            host = request.headers.get("host", "")
+            hostname = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
+            if state.config.dashboard.host in _LOOPBACK and hostname not in _LOOPBACK:
+                return Response("host not allowed", status_code=403)
+            supplied = request.query_params.get("token")
+            if supplied is not None and hmac.compare_digest(supplied, state.token):
+                resp = RedirectResponse(
+                    str(request.url.remove_query_params("token")), status_code=303
+                )
+                resp.set_cookie(COOKIE, state.token, httponly=True, samesite="strict")
+                return resp
+            cookie = request.cookies.get(COOKIE, "")
+            if not hmac.compare_digest(cookie, state.token):
+                return HTMLResponse(
+                    "<h1>MCPShield dashboard</h1><p>Open the login URL printed in the gateway's log "
+                    "(it contains the access token).</p>",
+                    status_code=401,
+                )
+            if request.method not in ("GET", "HEAD"):
+                origin = request.headers.get("origin")
+                expected = f"{request.url.scheme}://{host}"
+                if origin is not None and origin != expected:
+                    return Response("cross-origin request refused", status_code=403)
+                if origin is None and request.headers.get("hx-request") != "true":
+                    return Response("missing origin", status_code=403)
+            return await handler(request)
+
+        return wrapped
+
+    # ------------------------------------------------------------ pages
+
+    async def index(request: Request) -> Response:
+        tab = request.query_params.get("tab", "live")
+        return render(
+            "index.html", request, tab=tab, stats=await anyio.to_thread.run_sync(stats, state.audit)
+        )
+
+    async def feed(request: Request) -> Response:
+        rows = await anyio.to_thread.run_sync(
+            lambda: state.audit.rows(limit=100, newest_first=True)
+        )
+        return render("_feed.html", request, rows=rows, outcome_class=outcome_class)
+
+    async def feed_rows(request: Request) -> Response:
+        after = int(request.query_params.get("after", "0") or 0)
+        rows = await anyio.to_thread.run_sync(lambda: state.audit.rows(after=after, limit=50))
+        return render(
+            "_feed_rows.html", request, rows=list(reversed(rows)), outcome_class=outcome_class
+        )
+
+    async def approvals(request: Request) -> Response:
+        def load() -> list[Any]:
+            return state.store.list_approvals("pending")
+
+        items = await anyio.to_thread.run_sync(load)
+        return render("_approvals.html", request, items=items, now=time.time())
+
+    async def decide(request: Request) -> Response:
+        aid = request.path_params["aid"]
+        verdict = request.path_params["verdict"]
+        form = await request.form()
+        note = str(form.get("note") or "") or None
+        status = "approved" if verdict == "approve" else "denied"
+
+        def apply() -> bool:
+            a = state.store.get_approval(aid)
+            if a is not None and a.kind in ("tool_change", "tool_review") and status == "approved":
+                kind = "prompts" if a.method == "prompts/list" else "tools"
+                state.pins.approve(a.upstream, kind, a.target.split("__", 1)[1])
+            return state.store.decide(aid, status, by="dashboard", note=note)  # type: ignore[arg-type]
+
+        ok = await anyio.to_thread.run_sync(apply)
+        if ok and state.pipeline is not None:
+            state.pipeline.wake_approval(aid)
+        if ok:
+            await anyio.to_thread.run_sync(
+                lambda: state.audit.append(
+                    kind="approval", outcome=status, target=aid, reason=f"{status} in dashboard"
+                )
+            )
+        return await approvals(request)
+
+    async def detections_view(request: Request) -> Response:
+        items = await anyio.to_thread.run_sync(detections, state.audit)
+        return render("_detections.html", request, items=items)
+
+    async def upstreams_view(request: Request) -> Response:
+        def load() -> tuple[list[dict[str, Any]], list[Any]]:
+            return state.store.read_health(), state.pins.all()
+
+        health, pins = await anyio.to_thread.run_sync(load)
+        return render(
+            "_upstreams.html", request, health=health, pins=pins, upstreams=state.config.upstreams
+        )
+
+    async def usage_view(request: Request) -> Response:
+        data = await anyio.to_thread.run_sync(usage, state.audit)
+        return render("_usage.html", request, usage=data)
+
+    async def how(request: Request) -> Response:
+        return render("how.html", request)
+
+    # ------------------------------------------------------------ live data
+
+    async def api_audit(request: Request) -> Response:
+        after = int(request.query_params.get("after", "0") or 0)
+        rows = await anyio.to_thread.run_sync(lambda: state.audit.rows(after=after, limit=200))
+        return JSONResponse(rows)
+
+    async def sse_audit(request: Request) -> Response:
+        """New audit records as Server-Sent Events (live feed + How-it-works live mode)."""
+        start = request.query_params.get("after")
+
+        async def stream() -> AsyncIterator[bytes]:
+            last = int(start) if start and start.isdigit() else 0
+            if not last:
+                newest = await anyio.to_thread.run_sync(
+                    lambda: state.audit.rows(limit=1, newest_first=True)
+                )
+                last = newest[0]["seq"] if newest else 0
+            yield b": connected\n\n"
+            idle = 0.0
+            while True:
+                if await request.is_disconnected():
+                    return
+                rows = await anyio.to_thread.run_sync(
+                    functools.partial(state.audit.rows, after=last, limit=100)
+                )
+                for r in rows:
+                    last = r["seq"]
+                    yield f"id: {r['seq']}\nevent: audit\ndata: {json.dumps(r, ensure_ascii=False)}\n\n".encode()
+                if rows:
+                    idle = 0.0
+                else:
+                    idle += 0.4
+                    if idle >= 15:
+                        idle = 0.0
+                        yield b": ping\n\n"
+                await asyncio.sleep(0.4)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+        )
+
+    async def scenarios(request: Request) -> Response:
+        path = HERE / "static" / "scenarios"
+        names = sorted(p.stem for p in path.glob("*.json"))
+        return JSONResponse(names)
+
+    routes = [
+        Route("/", guard(index)),
+        Route("/fragments/feed", guard(feed)),
+        Route("/fragments/feed/rows", guard(feed_rows)),
+        Route("/fragments/approvals", guard(approvals)),
+        Route("/approvals/{aid}/{verdict:str}", guard(decide), methods=["POST"]),
+        Route("/fragments/detections", guard(detections_view)),
+        Route("/fragments/upstreams", guard(upstreams_view)),
+        Route("/fragments/usage", guard(usage_view)),
+        Route("/how", guard(how)),
+        Route("/api/audit", guard(api_audit)),
+        Route("/api/scenarios", guard(scenarios)),
+        Route("/events/audit", guard(sse_audit)),
+        Mount("/static", app=StaticFiles(directory=HERE / "static"), name="static"),
+    ]
+    return Starlette(routes=routes)
+
+
+def new_state(config: ShieldConfig, *, pipeline: Any = None) -> DashboardState:
+    token = (
+        config.dashboard.token.get_secret_value()
+        if config.dashboard.token is not None
+        else secrets.token_urlsafe(24)
+    )
+    audit = (
+        pipeline.audit
+        if pipeline is not None and pipeline.audit is not None
+        else AuditLog(config.audit.db_path, payloads=config.audit.payloads)
+    )
+    store = pipeline.store if pipeline is not None else StateStore(config.state.db_path)
+    return DashboardState(config=config, audit=audit, store=store, token=token, pipeline=pipeline)
+
+
+async def serve_dashboard(state: DashboardState) -> None:
+    """Serve until cancelled (used by ``mcpshield run`` and ``mcpshield dashboard``).
+
+    If the port is taken (e.g. a second gateway started by another MCP
+    client), the gateway keeps running without its own dashboard.
+    """
+    import socket
+
+    import uvicorn
+
+    from mcpshield.proxy.http_server import _QuietServer
+
+    cfg = state.config.dashboard
+    family = socket.AF_INET6 if ":" in cfg.host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((cfg.host, cfg.port))
+    except OSError as e:
+        sock.close()
+        log.warning("dashboard not started (%s:%s: %s)", cfg.host, cfg.port, e.strerror)
+        return
+    app = create_app(state)
+    server = _QuietServer(
+        uvicorn.Config(
+            app, host=cfg.host, port=cfg.port, log_level="warning", access_log=False, lifespan="off"
+        )
+    )
+    if cfg.token is None:  # a fresh random token: print the login URL once
+        log.warning("Dashboard: http://%s:%s/?token=%s", cfg.host, cfg.port, state.token)
+    else:  # a configured token is a secret: never log it
+        log.warning("Dashboard: http://%s:%s/ (use your configured token)", cfg.host, cfg.port)
+    try:
+        await server.serve([sock])
+    finally:
+        server.should_exit = True

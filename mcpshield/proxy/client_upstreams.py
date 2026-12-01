@@ -181,6 +181,38 @@ class ClientUpstreams:
                 self._tg.start_soon(self._upstream_listen, name, conn)
             return conn
 
+    def health(self) -> list[dict[str, object]]:
+        """A snapshot for the dashboard (one entry per configured upstream)."""
+        now = time.monotonic()
+        out: list[dict[str, object]] = []
+        for name, st in sorted(self._state.items()):
+            conn = st.conn
+            b = self._breakers[name]
+            if b.open_until > now:
+                status = "circuit-open"
+            elif conn is not None and conn.alive:
+                status = "up"
+            elif conn is None:
+                status = "idle"
+            else:
+                status = "down"
+            out.append(
+                {
+                    "upstream": name,
+                    "status": status,
+                    "era": conn.era if conn is not None else None,
+                    "protocol": conn.protocol_version if conn is not None else None,
+                    "transport": self.config.upstreams[name].transport,
+                    "failures": b.failures,
+                    "last_error": conn.close_reason
+                    if conn is not None and not conn.alive
+                    else None,
+                    "in_flight": len([c for c in st.calls if not c.finished]),
+                    "tools": len(st.catalog.lists["tools"] or []),
+                }
+            )
+        return out
+
     def record_success(self, name: str) -> None:
         self._breakers[name].success()
 

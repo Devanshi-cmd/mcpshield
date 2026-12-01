@@ -1,0 +1,11 @@
+{% for r in rows %}
+<tr class="row {{ outcome_class(r.outcome) }}" data-seq="{{ r.seq }}">
+  <td class="mono">{{ r.ts|clock }}</td>
+  <td>{{ r.identity or "—" }}</td>
+  <td class="mono">{{ r.method or r.kind }}</td>
+  <td class="mono target" title="{{ r.reason or '' }}">{{ r.target or "" }}</td>
+  <td><span class="badge {{ outcome_class(r.outcome) }}">{{ r.outcome }}</span></td>
+  <td class="mono">{{ r.rule_id or "" }}</td>
+  <td class="num mono">{{ "%.1f"|format(r.latency_ms) if r.latency_ms is not none else "" }}</td>
+</tr>
+{% endfor %}

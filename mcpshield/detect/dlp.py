@@ -93,7 +93,7 @@ PATTERNS: tuple[SecretPattern, ...] = (
         "password / secret assignment",
         _P(
             r"(?i)\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)"
-            r"\b\s*[:=]\s*['\"]?([^\s'\"]{6,})"
+            r"\b['\"]?\s*[:=]\s*['\"]?([^\s'\"]{6,})"
         ),
         0,
         0.75,

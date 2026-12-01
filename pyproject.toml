@@ -17,6 +17,7 @@ dependencies = [
     "httpx>=0.28",
     "anyio>=4.6",
     "watchfiles>=1.0",
+    "jinja2>=3.1",
 ]
 
 [project.scripts]
@@ -29,6 +30,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "types-pyyaml>=6.0",
+    "playwright>=1.48",
 ]
 
 [build-system]
@@ -62,6 +64,7 @@ ignore = [
 "mcpshield/detect/**" = ["E501"]  # long regexes read better unwrapped
 "mcpshield/detect/normalize.py" = ["E501", "RUF001", "RUF002", "RUF003"]  # the homoglyph table
 "mcpshield/store.py" = ["E501"]   # SQL strings
+"mcpshield/dashboard/app.py" = ["E501"]  # SQL strings, highlight regex
 
 [tool.mypy]
 python_version = "3.12"

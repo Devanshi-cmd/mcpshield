@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="kpis" aria-label="Last 24 hours">
+  <div class="kpi"><span class="n">{{ stats.total }}</span><span class="l">decisions (24h)</span></div>
+  <div class="kpi ok"><span class="n">{{ stats.allowed }}</span><span class="l">allowed</span></div>
+  <div class="kpi warn"><span class="n">{{ stats.flagged }}</span><span class="l">flagged / redacted</span></div>
+  <div class="kpi bad"><span class="n">{{ stats.blocked }}</span><span class="l">blocked / quarantined</span></div>
+</section>
+
+{% if tab == "live" %}
+<section class="card">
+  <div class="card-head"><h2>Live feed</h2><span class="live-dot" id="live-status">connecting…</span></div>
+  <div id="feed" hx-get="/fragments/feed" hx-trigger="load" hx-swap="innerHTML"></div>
+</section>
+{% elif tab == "approvals" %}
+<section class="card">
+  <div class="card-head"><h2>Approval queue</h2><span class="muted">calls held by <code>require_approval</code> rules, and changed or flagged tools</span></div>
+  <div id="approvals" hx-get="/fragments/approvals" hx-trigger="load, every 2s" hx-swap="innerHTML"></div>
+</section>
+{% elif tab == "detections" %}
+<section class="card">
+  <div class="card-head"><h2>Detections</h2><span class="muted">what the detectors found, with the evidence</span></div>
+  <div hx-get="/fragments/detections" hx-trigger="load, every 5s" hx-swap="innerHTML"></div>
+</section>
+{% elif tab == "upstreams" %}
+<section class="card">
+  <div class="card-head"><h2>Upstream health</h2><span class="muted">per client connection, refreshed every few seconds</span></div>
+  <div hx-get="/fragments/upstreams" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
+</section>
+{% elif tab == "usage" %}
+<section class="card">
+  <div class="card-head"><h2>Usage by client</h2><span class="muted">calls per minute, last hour</span></div>
+  <div hx-get="/fragments/usage" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if tab == "live" %}<script src="/static/js/feed.js" defer></script>{% endif %}
+{% endblock %}

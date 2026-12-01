@@ -1,0 +1,18 @@
+{% if not usage %}<p class="empty">No calls in the last hour.</p>{% endif %}
+<div class="usage-grid">
+{% for identity, u in usage.items() %}
+  <figure class="usage">
+    <figcaption><strong>{{ identity }}</strong> <span class="muted">{{ u.total }} calls · <span class="t-bad">{{ u.blocked }} blocked</span> · <span class="t-warn">{{ u.flagged }} flagged</span></span></figcaption>
+    <svg viewBox="0 0 300 80" role="img" aria-label="calls per minute for {{ identity }}">
+      {% set w = 300 / u.buckets|length %}
+      {% for ok, bad in u.buckets %}
+        {% set h_ok = 70 * ok / u.peak %}{% set h_bad = 70 * bad / u.peak %}
+        {% if ok %}<rect class="bar-ok" x="{{ loop.index0 * w + 0.5 }}" y="{{ 76 - h_ok - h_bad }}" width="{{ w - 1 }}" height="{{ h_ok }}"><title>{{ ok }} allowed</title></rect>{% endif %}
+        {% if bad %}<rect class="bar-bad" x="{{ loop.index0 * w + 0.5 }}" y="{{ 76 - h_bad }}" width="{{ w - 1 }}" height="{{ h_bad }}"><title>{{ bad }} blocked</title></rect>{% endif %}
+      {% endfor %}
+      <line class="axis" x1="0" y1="76.5" x2="300" y2="76.5"/>
+    </svg>
+    <div class="axis-labels"><span>-60 min</span><span>now</span></div>
+  </figure>
+{% endfor %}
+</div>

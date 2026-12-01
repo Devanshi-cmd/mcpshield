@@ -1,0 +1,30 @@
+<table class="feed">
+  <thead><tr><th>upstream</th><th>client</th><th>status</th><th>transport</th><th>era</th><th class="num">tools</th><th class="num">in flight</th><th class="num">failures</th><th>last error</th><th>updated</th></tr></thead>
+  <tbody>
+  {% for h in health %}
+    <tr>
+      <td class="mono">{{ h.upstream }}</td><td>{{ h.identity }}</td>
+      <td><span class="badge {{ {'up':'ok','idle':'muted','circuit-open':'bad','down':'bad'}[h.status] }}">{{ h.status }}</span></td>
+      <td>{{ h.transport }}</td><td>{{ h.era or "—" }}{% if h.protocol %} <span class="muted">{{ h.protocol }}</span>{% endif %}</td>
+      <td class="num">{{ h.tools }}</td><td class="num">{{ h.in_flight }}</td><td class="num">{{ h.failures }}</td>
+      <td class="muted">{{ h.last_error or "" }}</td><td class="muted">{{ h.updated|ago }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="10" class="empty">No connections yet. Upstreams connect when a client first uses them.{% if upstreams %} Configured: {{ upstreams|join(", ") }}.{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h3>Tool pins</h3>
+<table class="feed">
+  <thead><tr><th>tool</th><th>status</th><th>sha256</th><th>reason</th></tr></thead>
+  <tbody>
+  {% for p in pins %}
+    <tr><td class="mono">{{ p.upstream }}__{{ p.name }}</td>
+      <td><span class="badge {{ 'ok' if p.status == 'approved' else 'bad' }}">{{ p.status }}</span></td>
+      <td class="mono muted">{{ p.sha256[:12] or "—" }}{% if p.pending_sha256 %} → {{ p.pending_sha256[:12] }}{% endif %}</td>
+      <td class="muted">{{ p.reason or "" }}</td></tr>
+  {% else %}
+    <tr><td colspan="4" class="empty">No tools pinned yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

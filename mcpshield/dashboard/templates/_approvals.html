@@ -1,0 +1,40 @@
+{% if not items %}
+<p class="empty">Nothing is waiting. Calls matching a <code>require_approval</code> rule, and tools that changed or were flagged, show up here.</p>
+{% endif %}
+{% for a in items %}
+<article class="approval" id="approval-{{ a.id }}">
+  <header>
+    <span class="badge {{ 'bad' if a.kind != 'call' else 'pending' }}">{{ "tool changed" if a.kind == "tool_change" else ("tool flagged" if a.kind == "tool_review" else "call waiting") }}</span>
+    <strong class="mono">{{ a.target }}</strong>
+    {% if a.kind == "call" %}<span class="muted">from <b>{{ a.identity }}</b> · rule <code>{{ a.rule_id or "default" }}</code> · expires in {{ "%.0f"|format(a.expires - now) }}s</span>
+    {% else %}<span class="muted">{{ a.created|ago }}</span>{% endif %}
+  </header>
+  <p class="reason">{{ a.reason }}</p>
+  {% if a.kind == "call" %}
+    <pre class="args">{{ a.arguments|pretty }}</pre>
+  {% elif a.detail and a.detail.rows %}
+    <div class="diff" role="table" aria-label="definition diff">
+      <div class="diff-head"><span>approved</span><span>current</span></div>
+      {% for row in a.detail.rows %}
+        <div class="diff-row {{ row.op }}"><code>{{ row.left if row.left is not none else "" }}</code><code>{{ row.right if row.right is not none else "" }}</code></div>
+      {% endfor %}
+    </div>
+  {% elif a.detail and a.detail.new %}
+    <pre class="args">{{ a.detail.new|pretty }}</pre>
+  {% endif %}
+  {% if a.detail and a.detail.findings %}
+    <ul class="findings">
+    {% for f in a.detail.findings[:6] %}
+      <li><span class="badge {{ 'bad' if f.verdict == 'malicious' else 'warn' }}">{{ f.verdict }}</span> <code>{{ f.ruleId }}</code> {{ f.message }}
+        {% if f.evidence %}<div class="evidence">{{ f.evidence[0].snippet|highlight }} <span class="muted">({{ f.evidence[0].location }}, {{ f.evidence[0].via }})</span></div>{% endif %}
+      </li>
+    {% endfor %}
+    </ul>
+  {% endif %}
+  <form class="actions" hx-target="#approvals" hx-swap="innerHTML">
+    <input name="note" placeholder="note (optional)" aria-label="note">
+    <button class="btn ok" hx-post="/approvals/{{ a.id }}/approve">Approve</button>
+    <button class="btn bad" hx-post="/approvals/{{ a.id }}/deny">Deny</button>
+  </form>
+</article>
+{% endfor %}

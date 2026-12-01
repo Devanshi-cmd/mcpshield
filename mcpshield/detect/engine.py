@@ -63,6 +63,8 @@ class DetectionEngine:
         self._lock = threading.Lock()
         #: Recent findings (newest last), for the dashboard.
         self.recent: deque[dict[str, Any]] = deque(maxlen=500)
+        #: Called with each ToolReview that ends in quarantine (audit hook).
+        self.on_review: Any = None
 
     # ------------------------------------------------------------------ tool definitions
 
@@ -93,8 +95,16 @@ class DetectionEngine:
                     report = self.definition_report(item, sha)
                     if (upstream, name) in shadow:
                         report = report + shadow[(upstream, name)]
+                    previous = self.reviews.get((upstream, kind, name))
                     review = self._pin(upstream, kind, name, sha, item, report)
                     self.reviews[(upstream, kind, name)] = review
+                    newly_quarantined = review.status == "quarantined" and (
+                        previous is None
+                        or previous.status != "quarantined"
+                        or previous.sha256 != sha
+                    )
+                    if newly_quarantined and self.on_review is not None:
+                        self.on_review(review)
                     out[(upstream, name)] = review
         return out
 

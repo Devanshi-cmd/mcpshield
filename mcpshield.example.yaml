@@ -49,7 +49,27 @@ audit:
   db_path: .mcpshield/audit.db
   payloads: metadata         # or "full" (payloads are redacted before writing)
 
+# Token buckets: scope client | upstream | tool; rate like 10/s, 100/m, 1000/h.
+rate_limits:
+  - id: per-client
+    scope: client
+    rate: 20/s
+    burst: 40
+  - id: email
+    scope: tool
+    match: "*__send_email"
+    rate: 5/m
+
+detect:
+  quarantine_new_tools: false        # true: every new tool waits for approval
+  injection: {on_malicious: block, on_suspicious: wrap}
+  dlp: {arguments: redact, results: redact}
+  behaviour: {action: block}
+
+state:
+  db_path: .mcpshield/state.db       # approvals and tool pins
+
 dashboard:
   enabled: true
   host: 127.0.0.1
-  port: 8766
+  port: 8766                         # login URL (with a fresh token) is printed at start

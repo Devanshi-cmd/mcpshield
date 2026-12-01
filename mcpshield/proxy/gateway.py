@@ -49,6 +49,10 @@ async def serve(
         sock = bind_socket(config.downstream.http)  # fail fast on a busy port
     async with Gateway(config, hooks) as gw, anyio.create_task_group() as tg:
         tg.start_soon(_cancel_on_signal, tg.cancel_scope)
+        if config.dashboard.enabled and hooks is not None and hasattr(hooks, "audit"):
+            from mcpshield.dashboard.app import new_state, serve_dashboard
+
+            tg.start_soon(serve_dashboard, new_state(config, pipeline=hooks))
         if sock is not None:
             tg.start_soon(serve_http, gw, config.downstream.http, sock)
         if stdio:

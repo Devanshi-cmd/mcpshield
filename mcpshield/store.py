@@ -40,6 +40,14 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 CREATE INDEX IF NOT EXISTS approvals_status ON approvals(status, created);
 
+CREATE TABLE IF NOT EXISTS upstream_health (
+    identity    TEXT NOT NULL,
+    upstream    TEXT NOT NULL,
+    snapshot    TEXT NOT NULL,      -- JSON
+    updated     REAL NOT NULL,
+    PRIMARY KEY (identity, upstream)
+);
+
 CREATE TABLE IF NOT EXISTS tool_pins (
     upstream    TEXT NOT NULL,
     kind        TEXT NOT NULL,      -- tools | prompts
@@ -100,6 +108,30 @@ class StateStore:
             rows = cur.fetchall()
             self._conn.commit()
             return rows
+
+    # ------------------------------------------------------------------ health
+
+    def write_health(self, identity: str, snapshots: list[dict[str, Any]]) -> None:
+        now = time.time()
+        with self._lock:
+            for snap in snapshots:
+                self._conn.execute(
+                    "INSERT INTO upstream_health (identity, upstream, snapshot, updated) VALUES (?,?,?,?)"
+                    " ON CONFLICT(identity, upstream) DO UPDATE SET snapshot = excluded.snapshot,"
+                    " updated = excluded.updated",
+                    (identity, snap["upstream"], json.dumps(snap), now),
+                )
+            self._conn.commit()
+
+    def read_health(self, max_age_s: float = 3600) -> list[dict[str, Any]]:
+        rows = self.execute(
+            "SELECT identity, snapshot, updated FROM upstream_health WHERE updated > ? ORDER BY upstream, identity",
+            (time.time() - max_age_s,),
+        )
+        return [
+            {"identity": r["identity"], "updated": r["updated"], **json.loads(r["snapshot"])}
+            for r in rows
+        ]
 
     # ------------------------------------------------------------------ approvals
 

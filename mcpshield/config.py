@@ -14,6 +14,7 @@ Design notes:
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -292,6 +293,47 @@ class DetectConfig(_Strict):
     behaviour: BehaviourConfig = BehaviourConfig()
 
 
+_RATE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(s|sec|second|m|min|minute|h|hour|d|day)\s*$")
+_PERIOD_S = {"s": 1, "sec": 1, "second": 1, "m": 60, "min": 60, "minute": 60, "h": 3600,
+             "hour": 3600, "d": 86400, "day": 86400}  # fmt: skip
+
+
+class RateLimit(_Strict):
+    """A token bucket. ``rate: "10/s"``, ``"100/m"``, ``"1000/h"``, ``"5000/d"``."""
+
+    id: str = Field(min_length=1, max_length=64)
+    #: client: one bucket per identity; upstream: per (identity, upstream);
+    #: tool: per (identity, namespaced tool). ``shared`` drops the identity.
+    scope: Literal["client", "upstream", "tool"]
+    #: Glob on the identity / upstream name / namespaced tool name.
+    match: str = "*"
+    rate: str
+    burst: int | None = Field(default=None, ge=1)
+    shared: bool = False
+
+    @field_validator("rate")
+    @classmethod
+    def _valid_rate(cls, v: str) -> str:
+        if not _RATE_RE.match(v):
+            raise ValueError("rate must look like '10/s', '100/m', '1000/h' or '5000/d'")
+        return v
+
+    @property
+    def per_second(self) -> float:
+        m = _RATE_RE.match(self.rate)
+        assert m is not None
+        return float(m.group(1)) / _PERIOD_S[m.group(2)]
+
+    @property
+    def capacity(self) -> int:
+        """Bucket size: ``burst``, else one period's worth (at least 1)."""
+        if self.burst is not None:
+            return self.burst
+        m = _RATE_RE.match(self.rate)
+        assert m is not None
+        return max(1, math.ceil(float(m.group(1))))
+
+
 class StateConfig(_Strict):
     #: SQLite database for approval requests and tool pins.
     db_path: Path = Path(".mcpshield/state.db")
@@ -301,6 +343,9 @@ class DashboardConfig(_Strict):
     enabled: bool = True
     host: str = "127.0.0.1"
     port: int = Field(default=8766, ge=1, le=65535)
+    #: Access token for the dashboard (it can approve calls). Default: a new
+    #: random token at each start, printed in the log as a login URL.
+    token: SecretStr | None = None
 
 
 class ShieldConfig(_Strict):
@@ -314,6 +359,7 @@ class ShieldConfig(_Strict):
     audit: AuditConfig = AuditConfig()
     state: StateConfig = StateConfig()
     detect: DetectConfig = DetectConfig()
+    rate_limits: tuple[RateLimit, ...] = ()
     dashboard: DashboardConfig = DashboardConfig()
 
     @field_validator("upstreams")

@@ -7,7 +7,7 @@ policy engine, threat detection (tool poisoning, rug pulls, shadowing, response
 injection, secret leakage, exfiltration chains), rate limits, and a
 tamper-evident audit log.
 
-> Status: **M6, gateway with auth, policy, threat detection and an attack lab.**
+> Status: **M7, gateway with auth, policy, threat detection, an attack lab, a hash-chained audit log, rate limits and a dashboard.**
 > See `docs/MCP_NOTES.md` (spec summary), `docs/DESIGN.md` (design and
 > findings), `docs/POLICY.md` (policy reference) and `docs/DETECTORS.md`.
 
@@ -45,6 +45,24 @@ uv run mcpshield scan .mcp.json          # static scan of any MCP client config
 uv run mcpshield tools list              # pins and quarantine
 uv run mcpshield tools diff evil__add
 uv run mcpshield tools approve evil__add
+```
+
+### Audit log, rate limits, dashboard
+
+Every decision is written to a SQLite audit log. Each record holds the hash
+of the one before it, so any edit or deletion is detectable. Secrets are
+masked before anything is written.
+
+Token-bucket rate limits can apply per client, per upstream and per tool.
+
+The dashboard shows a live feed, an approval queue with one-click
+approve/deny and side-by-side diffs for changed tools, detections with
+their evidence highlighted, upstream health, and per-client usage graphs.
+
+```bash
+uv run mcpshield audit verify            # detects edited or deleted records
+uv run mcpshield audit export -o audit.jsonl
+uv run mcpshield dashboard               # or served by `mcpshield run` (login URL in the log)
 ```
 
 ### Attack lab
