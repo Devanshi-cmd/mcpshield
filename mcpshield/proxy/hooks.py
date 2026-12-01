@@ -25,6 +25,13 @@ class Hooks:
     async def on_request(self, ctx: RequestContext, params: JSONObject | None) -> None:
         """Every client request, before anything else (auth'd identity known)."""
 
+    async def review_lists(
+        self, ctx: RequestContext, kind: Kind, per_upstream: dict[str, list[JSONObject]]
+    ) -> dict[str, list[JSONObject]]:
+        """All upstreams' items at once (cross-upstream checks: shadowing, pins).
+        Returns what may be listed; ``filter_list`` then applies per-client policy."""
+        return per_upstream
+
     async def filter_list(
         self, ctx: RequestContext, kind: Kind, upstream: str, items: list[JSONObject]
     ) -> list[JSONObject]:

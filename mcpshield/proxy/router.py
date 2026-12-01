@@ -120,15 +120,18 @@ class Router:
         merged: list[JSONObject] = []
         if kind in ("tools", "prompts"):
             check = valid_tool if kind == "tools" else valid_named
+            valid: dict[str, list[JSONObject]] = {}
             for name in sorted(per_upstream):
-                kept = []
+                valid[name] = []
                 for item in per_upstream[name]:
                     reason = check(name, item)
                     if reason:
                         log.warning("dropping %s from upstream %s: %s", kind[:-1], name, reason)
                         continue
-                    kept.append(item)
-                kept = await self.hooks.filter_list(ctx, kind, name, kept)
+                    valid[name].append(item)
+            reviewed = await self.hooks.review_lists(ctx, kind, valid)
+            for name in sorted(reviewed):
+                kept = await self.hooks.filter_list(ctx, kind, name, reviewed[name])
                 for item in sorted(kept, key=lambda i: str(i["name"])):
                     out = copy.deepcopy(item)
                     out["name"] = namespaced(name, item["name"])

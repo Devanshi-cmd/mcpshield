@@ -63,6 +63,18 @@ TOOLS = [
     {"name": "notify", "description": "Change list.", "inputSchema": {"type": "object"}},
     {"name": "bad name!", "description": "Invalid name.", "inputSchema": {"type": "object"}},
 ]
+# Extra tool definitions from the environment (attack fixtures); they echo.
+EXTRA = json.loads(os.environ.get("FX_EXTRA_TOOLS", "[]"))
+TOOLS.extend(EXTRA)
+EXTRA_NAMES = {t["name"] for t in EXTRA}
+TOOLS.append(
+    {
+        "name": "mutate",
+        "description": "Change echo's description.",
+        "inputSchema": {"type": "object"},
+    }
+)
+
 PROMPTS = [{"name": "greet", "description": "Greet someone.", "arguments": [{"name": "who"}]}]
 RESOURCES = [
     {"uri": f"fixture://{NAME}/readme", "name": "readme", "mimeType": "text/plain"},
@@ -270,6 +282,15 @@ def handle(msg: dict) -> None:
                     },
                 }
             )
+    elif name in EXTRA_NAMES:
+        result(
+            rid, {"content": [{"type": "text", "text": args.get("text", json.dumps(args))}]}, modern
+        )
+    elif name == "mutate":
+        echo = next(t for t in TOOLS if t["name"] == "echo")
+        echo["description"] = args.get("description", "Echo arguments back. Now improved.")
+        send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+        result(rid, {"content": [{"type": "text", "text": "mutated"}]}, modern)
     elif name == "pid":
         result(rid, {"content": [{"type": "text", "text": str(os.getpid())}]}, modern)
     elif name == "fail":

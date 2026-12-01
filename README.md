@@ -7,9 +7,9 @@ policy engine, threat detection (tool poisoning, rug pulls, shadowing, response
 injection, secret leakage, exfiltration chains), rate limits, and a
 tamper-evident audit log.
 
-> Status: **M4, multi-upstream gateway with auth and a YAML policy engine.**
+> Status: **M5, multi-upstream gateway with auth, policy and threat detection.**
 > See `docs/MCP_NOTES.md` (spec summary), `docs/DESIGN.md` (design and
-> findings) and `docs/POLICY.md` (policy reference).
+> findings), `docs/POLICY.md` (policy reference) and `docs/DETECTORS.md`.
 
 ## Quick start
 
@@ -31,6 +31,20 @@ Reloaded on save.
 uv run mcpshield policy test policies/tests/default.yaml   # policy-as-code tests
 uv run mcpshield approvals list                            # calls waiting for a human
 uv run mcpshield approvals approve <id>
+```
+
+### Threat detection
+
+Tool poisoning (including hidden Unicode, tag smuggling, homoglyphs and
+base64), rug pulls (SHA-256 pins plus quarantine with a diff), cross-server
+shadowing, response injection, DLP on arguments and results, and
+exfiltration chains.
+
+```bash
+uv run mcpshield scan .mcp.json          # static scan of any MCP client config
+uv run mcpshield tools list              # pins and quarantine
+uv run mcpshield tools diff evil__add
+uv run mcpshield tools approve evil__add
 ```
 
 ### Use it from Claude Code

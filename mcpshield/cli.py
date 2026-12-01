@@ -260,6 +260,13 @@ def _decide(
     import getpass
 
     store = _store(config)
+    a = store.get_approval(aid)
+    if a is not None and a.kind in ("tool_change", "tool_review") and status == "approved":
+        # A tool review: approving it pins the tool's current definition.
+        from mcpshield.store import PinStore
+
+        kind = "prompts" if a.method == "prompts/list" else "tools"
+        PinStore(store).approve(a.upstream, kind, a.target.split("__", 1)[1])
     if not store.decide(aid, status, by=f"cli:{getpass.getuser()}", note=note):
         a = store.get_approval(aid)
         state = a.status if a else "unknown id"
@@ -358,28 +365,92 @@ def policy_test(
         raise typer.Exit(code=1)
 
 
+def _pin_target(tool: str) -> tuple[str, str]:
+    from mcpshield.proxy.catalog import split_namespaced
+
+    parts = split_namespaced(tool)
+    if parts is None:
+        err.print(
+            f"[red]error:[/red] use the namespaced name, e.g. github__create_issue (got {tool!r})"
+        )
+        raise typer.Exit(code=1)
+    return parts
+
+
+KindOpt = Annotated[str, typer.Option("--kind", help="tools or prompts.", show_default=True)]
+
+
 @tools_app.command("list")
 def tools_list(config: ConfigOpt = DEFAULT_CONFIG_PATH) -> None:
-    """List upstream tools with their pin/quarantine status."""
-    _not_yet("M5")
+    """List every tool the gateway has seen, with its pin/quarantine status."""
+    import datetime
+
+    from mcpshield.store import PinStore
+
+    pins = PinStore(_store(config)).all()
+    if not pins:
+        out.print("No tools seen yet (they are pinned the first time a client lists them).")
+        return
+    table = Table(title="Tool pins", title_justify="left")
+    for col in ("tool", "kind", "status", "sha256", "first seen", "reason"):
+        table.add_column(col, overflow="fold")
+    for p in pins:
+        status = "[green]approved[/green]" if p.status == "approved" else "[red]quarantined[/red]"
+        sha = p.sha256[:12] if p.sha256 else "-"
+        if p.pending_sha256:
+            sha += f" -> {p.pending_sha256[:12]}"
+        seen = datetime.datetime.fromtimestamp(p.first_seen).strftime("%Y-%m-%d %H:%M")
+        table.add_row(f"{p.upstream}__{p.name}", p.kind, status, sha, seen, p.reason or "")
+    out.print(table)
 
 
 @tools_app.command("approve")
 def tools_approve(
     tool: Annotated[str, typer.Argument(help="Namespaced tool name, e.g. github__create_issue.")],
     config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    kind: KindOpt = "tools",
 ) -> None:
-    """Approve (pin) a quarantined tool definition."""
-    _not_yet("M5")
+    """Approve (pin) a quarantined tool's current definition."""
+    import getpass
+
+    from mcpshield.store import PinStore
+
+    upstream, name = _pin_target(tool)
+    store = _store(config)
+    if not PinStore(store).approve(upstream, kind, name):
+        err.print(f"[red]error:[/red] {tool} is not waiting for approval")
+        raise typer.Exit(code=1)
+    for a in store.list_approvals("pending"):
+        if a.kind in ("tool_change", "tool_review") and a.target == tool:
+            store.decide(a.id, "approved", by=f"cli:{getpass.getuser()}")
+    out.print(f"Approved {tool}: its current definition is now pinned.")
 
 
 @tools_app.command("diff")
 def tools_diff(
     tool: Annotated[str, typer.Argument(help="Namespaced tool name.")],
     config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    kind: KindOpt = "tools",
 ) -> None:
     """Show the diff between a tool's pinned and current definition."""
-    _not_yet("M5")
+    from rich.syntax import Syntax
+
+    from mcpshield.detect.rugpull import diff, pretty
+    from mcpshield.store import PinStore
+
+    upstream, name = _pin_target(tool)
+    pin = PinStore(_store(config)).get(upstream, kind, name)
+    if pin is None:
+        err.print(f"[red]error:[/red] {tool} has not been seen")
+        raise typer.Exit(code=1)
+    if pin.pending_definition is None:
+        out.print(f"{tool} is {pin.status}; no pending change.")
+        return
+    if not pin.sha256:
+        out.print(f"{tool} was quarantined on first sight ({pin.reason}). Definition:")
+        out.print(Syntax("\n".join(pretty(pin.pending_definition)), "json", word_wrap=True))
+        return
+    out.print(Syntax(diff(pin.definition, pin.pending_definition, tool), "diff", word_wrap=True))
 
 
 @audit_app.command("verify")
@@ -400,11 +471,60 @@ def audit_export(
 @app.command()
 def scan(
     server_config: Annotated[
-        Path, typer.Argument(help="Config file naming the server(s) to scan.")
+        Path,
+        typer.Argument(
+            help="mcpshield.yaml, or an MCP client config (.mcp.json / claude_desktop_config.json)."
+        ),
     ],
+    as_json: Annotated[bool, typer.Option("--json", help="Machine-readable output.")] = False,
 ) -> None:
-    """Statically scan a server's tools for threats without proxying traffic."""
-    _not_yet("M5")
+    """Statically scan servers' tools and prompts for threats (no traffic is proxied).
+
+    Exits 1 if anything is malicious.
+    """
+    import json
+
+    import anyio
+
+    from mcpshield.scan import ScanError, load_scan_config, run_scan
+
+    try:
+        cfg = load_scan_config(server_config)
+    except ScanError as e:
+        err.print(f"[red]error:[/red] {e}")
+        raise typer.Exit(code=1) from None
+    with err.status("Connecting to servers and scanning..."):
+        result = anyio.run(run_scan, cfg)
+    if as_json:
+        out.print_json(json.dumps(result.to_dict()))
+    else:
+        for name, error in sorted(result.errors.items()):
+            err.print(f"[yellow]{name}: could not scan: {error}[/yellow]")
+        colours = {"clean": "green", "suspicious": "yellow", "malicious": "red"}
+        table = Table(title="MCPShield scan", title_justify="left")
+        for col in ("item", "verdict", "score", "rule", "evidence"):
+            table.add_column(col, overflow="fold")
+        for item in result.items:
+            v = item.report.verdict.label
+            top = item.report.top()
+            ev = ""
+            if top and top.evidence:
+                first = top.evidence[0]
+                ev = f"{first.snippet} [dim]({first.location}, {first.via})[/dim]"
+            table.add_row(
+                item.label,
+                f"[{colours[v]}]{v}[/{colours[v]}]",
+                f"{item.report.score:.2f}",
+                top.rule_id if top else "",
+                ev,
+            )
+        out.print(table)
+        out.print(
+            f"{len(result.items)} items: {result.count('malicious')} malicious, "
+            f"{result.count('suspicious')} suspicious, {result.count('clean')} clean"
+        )
+    if result.count("malicious"):
+        raise typer.Exit(code=1)
 
 
 @app.command()

@@ -255,6 +255,43 @@ class AuditConfig(_Strict):
     payloads: Literal["metadata", "full"] = "metadata"
 
 
+class PoisoningConfig(_Strict):
+    #: A new tool whose definition scores at least this is quarantined.
+    quarantine_at: Literal["suspicious", "malicious"] = "malicious"
+
+
+class InjectionConfig(_Strict):
+    #: What to do with a tool result that contains instructions for the model.
+    on_malicious: Literal["block", "wrap", "flag"] = "block"
+    on_suspicious: Literal["block", "wrap", "flag"] = "wrap"
+
+
+class DlpConfig(_Strict):
+    #: Secrets in tool arguments (data leaving to a server).
+    arguments: Literal["block", "redact", "flag"] = "redact"
+    #: Secrets in tool results (data coming back to the model).
+    results: Literal["block", "redact", "flag"] = "redact"
+
+
+class BehaviourConfig(_Strict):
+    action: Literal["block", "flag"] = "block"
+    window_s: float = Field(default=600.0, gt=0)
+    window_calls: int = Field(default=20, ge=1)
+    burst_calls: int = Field(default=30, ge=2)
+    burst_window_s: float = Field(default=10.0, gt=0)
+
+
+class DetectConfig(_Strict):
+    enabled: bool = True
+    #: Strict mode: every tool seen for the first time waits for approval.
+    #: Otherwise first sight pins it (trust on first use) unless it is flagged.
+    quarantine_new_tools: bool = False
+    poisoning: PoisoningConfig = PoisoningConfig()
+    injection: InjectionConfig = InjectionConfig()
+    dlp: DlpConfig = DlpConfig()
+    behaviour: BehaviourConfig = BehaviourConfig()
+
+
 class StateConfig(_Strict):
     #: SQLite database for approval requests and tool pins.
     db_path: Path = Path(".mcpshield/state.db")
@@ -276,6 +313,7 @@ class ShieldConfig(_Strict):
     llm: LLMConfig = LLMConfig()
     audit: AuditConfig = AuditConfig()
     state: StateConfig = StateConfig()
+    detect: DetectConfig = DetectConfig()
     dashboard: DashboardConfig = DashboardConfig()
 
     @field_validator("upstreams")

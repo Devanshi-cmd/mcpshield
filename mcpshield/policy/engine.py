@@ -354,6 +354,8 @@ class PolicyHolder:
 
         target = str(self.path)  # already absolute (config resolves paths)
         # Watch the directory: editors often replace the file (rename) on save.
-        async for changes in awatch(self.path.parent, debounce=200, recursive=False):
+        async for changes in awatch(
+            self.path.parent, debounce=200, recursive=False, rust_timeout=300
+        ):
             if any(p == target for _, p in changes):
                 await anyio.to_thread.run_sync(self.reload)

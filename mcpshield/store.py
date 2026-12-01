@@ -193,3 +193,130 @@ def _approval(r: sqlite3.Row) -> Approval:
         decided_at=r["decided_at"],
         note=r["note"],
     )
+
+
+# --------------------------------------------------------------------------- tool pins
+
+
+@dataclass(frozen=True)
+class Pin:
+    upstream: str
+    kind: str
+    name: str
+    sha256: str
+    definition: Any
+    status: Literal["approved", "quarantined"]
+    pending_sha256: str | None
+    pending_definition: Any
+    reason: str | None
+    first_seen: float
+    updated: float
+
+
+def _pin(r: sqlite3.Row) -> Pin:
+    return Pin(
+        upstream=r["upstream"],
+        kind=r["kind"],
+        name=r["name"],
+        sha256=r["sha256"],
+        definition=json.loads(r["definition"]),
+        status=r["status"],
+        pending_sha256=r["pending_sha256"],
+        pending_definition=json.loads(r["pending_definition"]) if r["pending_definition"] else None,
+        reason=r["reason"],
+        first_seen=r["first_seen"],
+        updated=r["updated"],
+    )
+
+
+class PinStore:
+    """Pinned (approved) tool definitions, global per (upstream, kind, name)."""
+
+    def __init__(self, store: StateStore) -> None:
+        self.store = store
+
+    def get(self, upstream: str, kind: str, name: str) -> Pin | None:
+        rows = self.store.execute(
+            "SELECT * FROM tool_pins WHERE upstream = ? AND kind = ? AND name = ?",
+            (upstream, kind, name),
+        )
+        return _pin(rows[0]) if rows else None
+
+    def all(self) -> list[Pin]:
+        return [
+            _pin(r)
+            for r in self.store.execute("SELECT * FROM tool_pins ORDER BY upstream, kind, name")
+        ]
+
+    def pin(
+        self,
+        upstream: str,
+        kind: str,
+        name: str,
+        sha: str,
+        definition: Any,
+        *,
+        status: Literal["approved", "quarantined"],
+        reason: str | None,
+    ) -> None:
+        """First sighting: record the definition (approved, or quarantined pending review)."""
+        now = time.time()
+        approved = status == "approved"
+        self.store.execute(
+            "INSERT OR IGNORE INTO tool_pins (upstream, kind, name, sha256, definition, status,"
+            " pending_sha256, pending_definition, reason, first_seen, updated)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                upstream,
+                kind,
+                name,
+                sha if approved else "",
+                json.dumps(definition) if approved else "null",
+                status,
+                None if approved else sha,
+                None if approved else json.dumps(definition),
+                reason,
+                now,
+                now,
+            ),
+        )
+
+    def quarantine(
+        self, upstream: str, kind: str, name: str, sha: str, definition: Any, reason: str
+    ) -> None:
+        self.store.execute(
+            "UPDATE tool_pins SET status = 'quarantined', pending_sha256 = ?, pending_definition = ?,"
+            " reason = ?, updated = ? WHERE upstream = ? AND kind = ? AND name = ?",
+            (sha, json.dumps(definition), reason, time.time(), upstream, kind, name),
+        )
+
+    def restore(self, upstream: str, kind: str, name: str) -> None:
+        """The upstream went back to the approved definition."""
+        self.store.execute(
+            "UPDATE tool_pins SET status = 'approved', pending_sha256 = NULL, pending_definition = NULL,"
+            " reason = NULL, updated = ? WHERE upstream = ? AND kind = ? AND name = ?",
+            (time.time(), upstream, kind, name),
+        )
+
+    def approve(self, upstream: str, kind: str, name: str) -> bool:
+        """Accept the pending definition as the new pin."""
+        with self.store._lock:
+            cur = self.store._conn.execute(
+                "UPDATE tool_pins SET status = 'approved', sha256 = pending_sha256,"
+                " definition = pending_definition, pending_sha256 = NULL, pending_definition = NULL,"
+                " reason = NULL, updated = ?"
+                " WHERE upstream = ? AND kind = ? AND name = ? AND status = 'quarantined'"
+                " AND pending_sha256 IS NOT NULL",
+                (time.time(), upstream, kind, name),
+            )
+            self.store._conn.commit()
+            return cur.rowcount == 1
+
+    def forget(self, upstream: str, kind: str, name: str) -> bool:
+        with self.store._lock:
+            cur = self.store._conn.execute(
+                "DELETE FROM tool_pins WHERE upstream = ? AND kind = ? AND name = ?",
+                (upstream, kind, name),
+            )
+            self.store._conn.commit()
+            return cur.rowcount == 1

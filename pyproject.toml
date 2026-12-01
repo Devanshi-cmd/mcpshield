@@ -57,8 +57,11 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S", "PT011", "PT018", "ASYNC109", "ASYNC110", "SIM117", "E501"]
+"tests/**" = ["S", "PT011", "PT018", "ASYNC109", "ASYNC110", "SIM117", "E501", "RUF001", "RUF003"]
 "attacks/**" = ["S"]
+"mcpshield/detect/**" = ["E501"]  # long regexes read better unwrapped
+"mcpshield/detect/normalize.py" = ["E501", "RUF001", "RUF002", "RUF003"]  # the homoglyph table
+"mcpshield/store.py" = ["E501"]   # SQL strings
 
 [tool.mypy]
 python_version = "3.12"
