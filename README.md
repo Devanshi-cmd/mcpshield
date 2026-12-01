@@ -7,7 +7,7 @@ policy engine, threat detection (tool poisoning, rug pulls, shadowing, response
 injection, secret leakage, exfiltration chains), rate limits, and a
 tamper-evident audit log.
 
-> Status: **M5, multi-upstream gateway with auth, policy and threat detection.**
+> Status: **M6, gateway with auth, policy, threat detection and an attack lab.**
 > See `docs/MCP_NOTES.md` (spec summary), `docs/DESIGN.md` (design and
 > findings), `docs/POLICY.md` (policy reference) and `docs/DETECTORS.md`.
 
@@ -45,6 +45,16 @@ uv run mcpshield scan .mcp.json          # static scan of any MCP client config
 uv run mcpshield tools list              # pins and quarantine
 uv run mcpshield tools diff evil__add
 uv run mcpshield tools approve evil__add
+```
+
+### Attack lab
+
+Seven malicious (harmless) servers attack a real Claude Haiku 5.5 agent, once
+with the gateway OFF and once ON. See `attacks/README.md`.
+
+```bash
+export ANTHROPIC_API_KEY=...
+uv run mcpshield demo
 ```
 
 ### Use it from Claude Code

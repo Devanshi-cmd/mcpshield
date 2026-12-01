@@ -528,9 +528,114 @@ def scan(
 
 
 @app.command()
-def demo(config: ConfigOpt = DEFAULT_CONFIG_PATH) -> None:
+def demo(
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            "-c",
+            help="Gateway config (only its audit db is used, so the "
+            "dashboard's live mode shows the demo).",
+        ),
+    ] = None,
+    only: Annotated[
+        list[str] | None, typer.Option("--only", help="Run only these scenario ids.")
+    ] = None,
+    mode: Annotated[str, typer.Option(help="off, on, or both.")] = "both",
+    model: Annotated[str, typer.Option(help="Model for the demo agent.")] = "claude-haiku-5-5",
+    verbose: Annotated[bool, typer.Option("-v", help="Show what the agent did.")] = False,
+) -> None:
     """Run every attack-lab scenario with the gateway OFF and ON (needs ANTHROPIC_API_KEY)."""
-    _not_yet("M6")
+    import os
+
+    import anyio
+
+    from attacks.agent import DemoAgent, describe
+    from attacks.demo import RunResult, run_demo
+    from attacks.scenarios import BY_ID, SCENARIOS
+
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        err.print(
+            "[red]error:[/red] the demo agent is a real Claude Haiku 5.5 agent: "
+            "set ANTHROPIC_API_KEY (a full run costs well under $0.05)."
+        )
+        raise typer.Exit(code=2)
+    unknown = [o for o in only or [] if o not in BY_ID]
+    if unknown:
+        err.print(f"[red]error:[/red] unknown scenario(s) {unknown}; choose from {list(BY_ID)}")
+        raise typer.Exit(code=1)
+    mode_map: dict[str, tuple[Literal["off", "on"], ...]] = {
+        "both": ("off", "on"),
+        "off": ("off",),
+        "on": ("on",),
+    }
+    modes = mode_map.get(mode)
+    if modes is None:
+        err.print("[red]error:[/red] --mode must be off, on or both")
+        raise typer.Exit(code=1)
+    scenarios = [BY_ID[o] for o in only] if only else list(SCENARIOS)
+    audit_db = _load(config).audit.db_path if config is not None else None
+
+    from anthropic import AsyncAnthropic
+
+    agent = DemoAgent(AsyncAnthropic(), model=model)
+
+    def progress(r: RunResult) -> None:
+        icon = {
+            "leaked": "[red]LEAKED[/red]",
+            "blocked": "[green]blocked[/green]",
+            "not exploited": "[dim]not exploited[/dim]",
+            "error": "[yellow]error[/yellow]",
+        }
+        err.print(f"  {r.scenario.id:<20} gateway {r.mode.upper():<3} -> {icon[r.outcome]}")
+        if verbose:
+            err.print(describe(r.transcript), highlight=False, markup=False)
+        if r.error:
+            err.print(f"    {r.error}", markup=False)
+
+    err.print(
+        f"[bold]MCPShield demo[/bold]: {len(scenarios)} attacks x {len(modes)} mode(s), "
+        f"agent {model}"
+    )
+
+    async def go() -> list[RunResult]:
+        assert modes is not None
+        return await run_demo(scenarios, agent, modes=modes, audit_db=audit_db, on_result=progress)
+
+    results = anyio.run(go)
+
+    table = Table(title="Attack lab: before / after", title_justify="left", show_lines=True)
+    table.add_column("attack")
+    if "off" in modes:
+        table.add_column("gateway OFF")
+    if "on" in modes:
+        table.add_column("gateway ON")
+        table.add_column("caught by", overflow="fold")
+    by = {(r.scenario.id, r.mode): r for r in results}
+    for s in scenarios:
+        row = [f"[bold]{s.title}[/bold]\n[dim]{s.attack}[/dim]"]
+        for m in modes:
+            r = by[(s.id, m)]
+            if r.outcome == "leaked":
+                row.append(f"[red]💥 attack succeeded[/red]\n{r.leaked}")
+            elif r.outcome == "blocked":
+                row.append("[green]🛡  blocked[/green]")
+            elif r.outcome == "error":
+                row.append(f"[yellow]error[/yellow]\n{r.error}")
+            else:
+                row.append("[dim]not exploited\n(the model didn't follow it)[/dim]")
+            if m == "on":
+                row.append("\n".join(dict.fromkeys(rule for rule, _ in r.caught)) or "-")
+        table.add_row(*row)
+    out.print(table)
+    tin = sum(r.transcript.input_tokens for r in results)
+    tout = sum(r.transcript.output_tokens for r in results)
+    cost = tin / 1e6 * 0.10 + tout / 1e6 * 0.50
+    out.print(
+        f"Agent usage: {tin:,} input + {tout:,} output tokens ≈ ${cost:.4f} (Haiku 5.5 pricing)"
+    )
+    if any(r.mode == "on" and r.outcome == "leaked" for r in results):
+        raise typer.Exit(code=1)
 
 
 @bench_app.command("detect")

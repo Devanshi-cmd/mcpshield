@@ -36,7 +36,7 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["mcpshield"]
+packages = ["mcpshield", "attacks"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -58,7 +58,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S", "PT011", "PT018", "ASYNC109", "ASYNC110", "SIM117", "E501", "RUF001", "RUF003"]
-"attacks/**" = ["S"]
+"attacks/**" = ["S", "E501"]
 "mcpshield/detect/**" = ["E501"]  # long regexes read better unwrapped
 "mcpshield/detect/normalize.py" = ["E501", "RUF001", "RUF002", "RUF003"]  # the homoglyph table
 "mcpshield/store.py" = ["E501"]   # SQL strings
