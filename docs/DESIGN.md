@@ -31,6 +31,7 @@ attack-lab servers, and `mcp.Client` in the demo agent.
 | Peer | Era observed |
 |---|---|
 | Claude Code 2.1.325 | **modern** (`2026-07-28`); opens `subscriptions/listen` if `listChanged` is advertised |
+| Codex CLI 0.172.0 (rmcp) | **legacy** (`initialize` handshake); works end to end through the gateway |
 | `@modelcontextprotocol/server-filesystem` 2.4.1 | **legacy** (`2025-11-25`); rejects `server/discover`, so the fallback is fast |
 
 So the very first real deployment is a modern client in front of a legacy
