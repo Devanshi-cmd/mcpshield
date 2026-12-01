@@ -1,5 +1,70 @@
 {% extends "base.html" %}
 {% set tab = "how" %}
+{% block title %}How it works · MCPShield{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="/static/css/how.css">
+<script src="/static/vendor/gsap.min.js" defer></script>
+<script src="/static/vendor/MotionPathPlugin.min.js" defer></script>
+<script src="/static/js/how.js" defer></script>
+{% endblock %}
 {% block main %}
-<section class="card"><h2>How it works</h2><p class="muted">The animated walkthrough arrives in M8.</p></section>
+<div class="how" id="how" data-state="idle">
+  <aside class="how-side" aria-label="Scenarios">
+    <h2>How MCPShield works</h2>
+    <p class="muted intro">AI agents use <b>MCP servers</b> as tools. MCPShield sits in between and inspects every message both ways. Pick a scenario:</p>
+    <ol class="scenario-list" id="scenario-list" role="listbox" aria-label="Scenario"></ol>
+    <label class="live-toggle">
+      <input type="checkbox" id="live-toggle" aria-describedby="live-help">
+      <span class="switch" aria-hidden="true"></span>
+      <span><b>Live</b>: animate real traffic</span>
+    </label>
+    <p id="live-help" class="muted small">Shows what passes through the gateway right now (e.g. run <code>mcpshield demo -c mcpshield.yaml</code>).</p>
+  </aside>
+
+  <section class="how-stage">
+    <div class="scene-wrap" id="scene-wrap">
+      <svg id="scene" viewBox="0 0 1200 640" role="img" aria-labelledby="scene-title">
+        <title id="scene-title">Animated diagram: clients, the MCPShield pipeline and upstream servers</title>
+        <defs>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="8" result="b"/>
+            <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" class="arrowhead"/>
+          </marker>
+        </defs>
+        <g id="layer-static"></g>
+        <g id="layer-dynamic"></g>
+      </svg>
+      <div class="overlay" id="overlay" aria-live="polite"></div>
+      <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+      <div class="live-counter" id="live-counter" hidden></div>
+    </div>
+
+    <div class="controls" role="toolbar" aria-label="Playback controls">
+      <button class="ctl" id="btn-restart" aria-label="Restart" title="Restart">⟲</button>
+      <button class="ctl" id="btn-back" aria-label="Step back (left arrow)" title="Step back (←)">⏮</button>
+      <button class="ctl play" id="btn-play" aria-label="Play (space)" title="Play / pause (space)">▶</button>
+      <button class="ctl" id="btn-fwd" aria-label="Step forward (right arrow)" title="Step forward (→)">⏭</button>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline position">
+      <label class="speed">speed
+        <input type="range" id="speed" min="0" max="4" step="1" value="2" aria-label="Playback speed" aria-valuetext="1x">
+        <output id="speed-out">1×</output>
+      </label>
+      <span class="step-count" id="step-count" aria-live="polite"></span>
+    </div>
+
+    <div class="panels">
+      <div class="narration" aria-live="polite">
+        <div class="panel-title">What's happening</div>
+        <p id="caption">Choose a scenario, then press play.</p>
+      </div>
+      <div class="inspector">
+        <div class="panel-title">Inspector <span class="muted small" id="inspect-title">click a packet or a stage</span></div>
+        <pre id="inspect-json" tabindex="0" aria-label="Message details"></pre>
+      </div>
+    </div>
+  </section>
+</div>
 {% endblock %}
