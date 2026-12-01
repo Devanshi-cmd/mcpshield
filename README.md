@@ -7,8 +7,9 @@ policy engine, threat detection (tool poisoning, rug pulls, shadowing, response
 injection, secret leakage, exfiltration chains), rate limits, and a
 tamper-evident audit log.
 
-> Status: **M3, multi-upstream gateway over stdio and Streamable HTTP.** See
-> `docs/MCP_NOTES.md` (spec summary) and `docs/DESIGN.md` (design and findings).
+> Status: **M4, multi-upstream gateway with auth and a YAML policy engine.**
+> See `docs/MCP_NOTES.md` (spec summary), `docs/DESIGN.md` (design and
+> findings) and `docs/POLICY.md` (policy reference).
 
 ## Quick start
 
@@ -17,6 +18,19 @@ uv sync
 cp mcpshield.example.yaml mcpshield.yaml      # one stdio upstream: the reference filesystem server
 mkdir -p sandbox && echo hi > sandbox/hello.txt
 uv run mcpshield config check
+```
+
+### Policies
+
+Deny-by-default YAML rules on identity, upstream, tool, arguments and time,
+with `allow`, `deny` (reason returned to the client), `require_approval`
+(a human approves from the CLI) and `redact` (mask data in responses).
+Reloaded on save.
+
+```bash
+uv run mcpshield policy test policies/tests/default.yaml   # policy-as-code tests
+uv run mcpshield approvals list                            # calls waiting for a human
+uv run mcpshield approvals approve <id>
 ```
 
 ### Use it from Claude Code

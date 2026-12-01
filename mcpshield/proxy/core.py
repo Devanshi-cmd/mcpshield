@@ -69,6 +69,7 @@ class Gateway:
         await self._tg.__aenter__()
         self._pool = UpstreamPool(self.config, self._tg, on_change=self.hooks.on_list_changed)
         self._tg.start_soon(self._pool.reaper)
+        self._tg.start_soon(self.hooks.background)
         return self
 
     async def __aexit__(

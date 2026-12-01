@@ -18,7 +18,10 @@ FIXTURE = Path(__file__).parent / "fixtures" / "raw_server.py"
 @pytest.fixture
 def gateway_config(tmp_path: Path) -> Path:
     cfg = tmp_path / "gw.yaml"
+    (tmp_path / "allow.yaml").write_text("default: allow\n")
     cfg.write_text(
+        "policy: {file: allow.yaml}\n"
+        f"state: {{db_path: {tmp_path / 'state.db'}}}\n"
         "upstreams:\n"
         "  fx:\n"
         "    transport: stdio\n"

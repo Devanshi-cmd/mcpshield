@@ -1,0 +1,72 @@
+# Policy-as-code tests:  mcpshield policy test policies/tests/default.yaml
+requests:
+  - name: read a sandbox file
+    tool: filesystem__read_text_file
+    arguments: { path: /home/me/mcp/sandbox/notes.txt }
+    expect: redact
+  - name: path traversal out of the sandbox
+    tool: filesystem__read_text_file
+    arguments: { path: /home/me/mcp/sandbox/../../../etc/passwd }
+    expect: deny
+  - name: ssh key, even inside the sandbox
+    tool: filesystem__read_text_file
+    arguments: { path: /home/me/mcp/sandbox/.ssh/id_rsa }
+    expect: deny
+  - name: .env file
+    tool: filesystem__read_text_file
+    arguments: { path: /srv/app/.env }
+    expect: deny
+  - name: relative path is not trusted
+    tool: filesystem__read_text_file
+    arguments: { path: sandbox/notes.txt }
+    expect: deny
+  - name: read several files, one outside
+    tool: filesystem__read_multiple_files
+    arguments: { paths: [/x/sandbox/a.txt, /etc/shadow] }
+    expect: deny
+  - name: read several files inside
+    tool: filesystem__read_multiple_files
+    arguments: { paths: [/x/sandbox/a.txt, /x/sandbox/b.txt] }
+    expect: allow
+  - name: write needs a human
+    tool: filesystem__write_file
+    arguments: { path: /x/sandbox/new.txt, content: hi }
+    expect: require_approval
+  - name: memory read
+    tool: memory__read_graph
+    expect: allow
+  - name: memory delete
+    tool: memory__delete_entities
+    arguments: { entityNames: [Project] }
+    expect: deny
+  - name: unknown tool falls to the default
+    tool: github__create_issue
+    arguments: { title: x }
+    expect: deny
+  - name: safe SQL
+    tool: db__query
+    arguments: { sql: "SELECT * FROM users", limit: 10 }
+    expect: allow
+  - name: destructive SQL
+    tool: db__query
+    arguments: { sql: "select 1; DROP TABLE users", limit: 10 }
+    expect: deny
+  - name: SQL without a limit
+    tool: db__query
+    arguments: { sql: "SELECT 1" }
+    expect: deny
+  - name: CI bot emails during office hours
+    identity: ci-bot
+    tool: mail__send_email
+    at: "2026-12-02T10:00:00+00:00"
+    expect: allow
+  - name: CI bot emails on Sunday
+    identity: ci-bot
+    tool: mail__send_email
+    at: "2026-12-06T10:00:00+00:00"
+    expect: deny
+  - name: a person may not use the CI rule
+    identity: local
+    tool: mail__send_email
+    at: "2026-12-02T10:00:00+00:00"
+    expect: deny

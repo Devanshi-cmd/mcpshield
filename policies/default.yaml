@@ -1,0 +1,98 @@
+# MCPShield policy (hot-reloaded on save).
+#
+# Rules are checked top to bottom; the FIRST rule that matches decides.
+# A rule matches when its `match` selectors, its argument constraints
+# (`when`) and its optional `time` window all hold. If nothing matches,
+# `default` decides: deny-by-default means every tool must be allowed
+# explicitly.
+#
+# Tool names are the namespaced names clients see: <upstream>__<tool>.
+# Test changes before deploying:  mcpshield policy test policies/tests/default.yaml
+version: 1
+default: deny
+default_reason: "not allowed by policy (default deny)"
+approval_timeout_s: 120
+
+rules:
+  # ---------------------------------------------------------------- filesystem
+  - id: fs-no-secrets
+    description: Credentials and keys are off-limits to every client, whatever the path.
+    match:
+      tools: ["filesystem__*"]
+    when:
+      path: { regex: '(^|/)(\.ssh|\.aws|\.gnupg)(/|$)|(^|/)\.env($|\.)|id_(rsa|ed25519)' }
+    action: deny
+    reason: "access to credential files is blocked"
+
+  - id: fs-read-sandbox
+    description: Read-only access inside a sandbox directory; secrets in file contents are masked.
+    match:
+      tools:
+        - "filesystem__read_text_file"
+        - "filesystem__read_file"
+        - "filesystem__list_directory"
+        - "filesystem__list_directory_with_sizes"
+        - "filesystem__directory_tree"
+        - "filesystem__get_file_info"
+        - "filesystem__search_files"
+    when:
+      path: { path: "/**/sandbox/**" }
+    action: redact
+    redact:
+      patterns:
+        - '(?i)(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*\S+'
+        - 'sk-[A-Za-z0-9_-]{16,}'
+        - 'ghp_[A-Za-z0-9]{30,}'
+      builtin: [secrets]
+
+  - id: fs-read-many-sandbox
+    match:
+      tools: ["filesystem__read_multiple_files"]
+    when:
+      paths: { path: "/**/sandbox/**" }     # every element must be inside
+    action: allow
+
+  - id: fs-list-roots
+    match:
+      tools: ["filesystem__list_allowed_directories"]
+    action: allow
+
+  - id: fs-write-needs-approval
+    description: Any change to files waits for a human.
+    match:
+      tools: ["filesystem__write_file", "filesystem__edit_file", "filesystem__create_directory", "filesystem__move_file"]
+    action: require_approval
+    reason: "file changes need a human's approval"
+
+  # ---------------------------------------------------------------- memory
+  - id: memory-no-delete
+    match:
+      tools: ["memory__delete_*"]
+    action: deny
+    reason: "deleting from the knowledge graph is not allowed"
+
+  - id: memory-use
+    match:
+      tools: ["memory__*"]
+    action: allow
+
+  # ---------------------------------------------------------------- examples
+  - id: db-read-only
+    description: (example) SQL must not modify data, and result sizes are capped.
+    match:
+      tools: ["db__query"]
+    when:
+      sql: { not_regex: '(?i)\b(drop|delete|truncate|update|insert|alter|grant)\b' }
+      limit: { max: 1000, min: 1 }
+    action: allow
+
+  - id: ci-office-hours
+    description: (example) the CI bot may only send email on weekdays, office hours.
+    match:
+      identities: ["ci-*"]
+      tools: ["*__send_email"]
+    time:
+      days: [mon, tue, wed, thu, fri]
+      between: ["08:00", "20:00"]
+      tz: UTC
+    action: allow

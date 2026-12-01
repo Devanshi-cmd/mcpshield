@@ -255,6 +255,11 @@ class AuditConfig(_Strict):
     payloads: Literal["metadata", "full"] = "metadata"
 
 
+class StateConfig(_Strict):
+    #: SQLite database for approval requests and tool pins.
+    db_path: Path = Path(".mcpshield/state.db")
+
+
 class DashboardConfig(_Strict):
     enabled: bool = True
     host: str = "127.0.0.1"
@@ -270,6 +275,7 @@ class ShieldConfig(_Strict):
     policy: PolicyConfig = PolicyConfig()
     llm: LLMConfig = LLMConfig()
     audit: AuditConfig = AuditConfig()
+    state: StateConfig = StateConfig()
     dashboard: DashboardConfig = DashboardConfig()
 
     @field_validator("upstreams")
@@ -308,6 +314,7 @@ class ShieldConfig(_Strict):
                 ),
                 "llm": self.llm.model_copy(update={"cache_path": r(self.llm.cache_path)}),
                 "audit": self.audit.model_copy(update={"db_path": r(self.audit.db_path)}),
+                "state": self.state.model_copy(update={"db_path": r(self.state.db_path)}),
             }
         )
 

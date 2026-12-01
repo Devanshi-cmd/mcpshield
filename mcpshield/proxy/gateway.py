@@ -60,3 +60,10 @@ async def serve(
 
 async def run_stdio(config: ShieldConfig) -> None:
     await serve(config, stdio=True, http=False)
+
+
+def build_pipeline(config: ShieldConfig) -> Hooks:
+    """The full security pipeline for ``mcpshield run``."""
+    from mcpshield.pipeline import Pipeline
+
+    return Pipeline.from_config(config)

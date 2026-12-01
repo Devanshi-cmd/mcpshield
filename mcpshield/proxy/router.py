@@ -176,8 +176,8 @@ class Router:
         check = valid_tool if kind == "tools" else valid_named
         if item is None or check(upstream, item) is not None:
             raise ShieldError(ShieldErrorCode.UNKNOWN_TOOL, f"unknown {what} '{full[:200]}'")
-        if not await self.hooks.filter_list(ctx, kind, upstream, [item]):
-            raise ShieldError(ShieldErrorCode.UNKNOWN_TOOL, f"unknown {what} '{full[:200]}'")
+        # Items hidden from this client's lists are rejected by the hooks'
+        # before_call (with the deciding rule's reason), not reported as unknown.
         p = copy.deepcopy(params or {})
         p["name"] = name
         ctx.target = {"upstream": upstream, "kind": kind, "name": name, "definition": item}

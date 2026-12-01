@@ -1,8 +1,7 @@
 """``mcpshield`` command-line interface.
 
-M1 implements ``config check`` and ``keys new``. Other commands exist so the
-CLI surface is visible from day one; they exit with status 2 and name the
-milestone that implements them.
+Commands that aren't built yet exist so the CLI surface is visible from day
+one; they exit with status 2 and name the milestone that implements them.
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
 
 import typer
 from rich.console import Console
@@ -28,6 +27,9 @@ from mcpshield.config import (
     StdioUpstream,
     load_config,
 )
+
+if TYPE_CHECKING:
+    from mcpshield.store import StateStore
 
 # stdout is reserved for MCP traffic when running as a stdio server, so all
 # human-facing output goes to stderr unless a command's purpose is to print data.
@@ -46,6 +48,9 @@ policy_app = typer.Typer(help="Work with policies.", no_args_is_help=True)
 tools_app = typer.Typer(help="Inspect, approve and diff upstream tools.", no_args_is_help=True)
 audit_app = typer.Typer(help="Verify and export the audit log.", no_args_is_help=True)
 bench_app = typer.Typer(help="Detection and latency benchmarks.", no_args_is_help=True)
+approvals_app = typer.Typer(
+    help="Approve or deny calls waiting on a require_approval rule.", no_args_is_help=True
+)
 for sub, name in [
     (config_app, "config"),
     (keys_app, "keys"),
@@ -53,6 +58,7 @@ for sub, name in [
     (tools_app, "tools"),
     (audit_app, "audit"),
     (bench_app, "bench"),
+    (approvals_app, "approvals"),
 ]:
     app.add_typer(sub, name=name)
 
@@ -121,12 +127,20 @@ def run(
         )
     import anyio
 
-    from mcpshield.proxy.gateway import configure_logging, serve
+    from mcpshield.policy.engine import PolicyError
+    from mcpshield.proxy.gateway import build_pipeline, configure_logging, serve
 
     configure_logging(log_level.upper())
     try:
+        hooks = build_pipeline(cfg)
+    except PolicyError as e:
+        err.print(f"[red]error:[/red] {e}")
+        raise typer.Exit(code=1) from None
+    if cfg.policy.file is None:
+        err.print("[yellow]warning:[/yellow] no policy.file configured: every call is denied")
+    try:
         with contextlib.suppress(KeyboardInterrupt):
-            anyio.run(lambda: serve(cfg, stdio=stdio, http=http))
+            anyio.run(lambda: serve(cfg, stdio=stdio, http=http, hooks=hooks))
     except OSError as e:
         err.print(f"[red]error:[/red] {e}")
         sys.stderr.flush()
@@ -199,16 +213,149 @@ def keys_new(
     )
 
 
+# --------------------------------------------------------------------------- approvals
+
+
+def _store(config: Path) -> StateStore:
+    from mcpshield.store import StateStore
+
+    return StateStore(_load(config).state.db_path)
+
+
+@approvals_app.command("list")
+def approvals_list(
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    show_all: Annotated[bool, typer.Option("--all", help="Include decided requests.")] = False,
+) -> None:
+    """Show calls waiting for a human decision."""
+    import json
+    import time
+
+    store = _store(config)
+    rows = store.list_approvals(None if show_all else "pending")
+    if not rows:
+        out.print("No pending approvals." if not show_all else "No approvals yet.")
+        return
+    table = Table(title="Approvals", title_justify="left")
+    for col in ("id", "status", "age", "identity", "target", "rule", "arguments"):
+        table.add_column(col, overflow="fold")
+    now = time.time()
+    for a in rows:
+        args = json.dumps(a.arguments, ensure_ascii=False)
+        table.add_row(
+            a.id,
+            a.status,
+            f"{now - a.created:.0f}s",
+            a.identity,
+            a.target,
+            a.rule_id or "default",
+            args if len(args) < 300 else args[:300] + "…",
+        )
+    out.print(table)
+
+
+def _decide(
+    config: Path, aid: str, status: Literal["approved", "denied"], note: str | None
+) -> None:
+    import getpass
+
+    store = _store(config)
+    if not store.decide(aid, status, by=f"cli:{getpass.getuser()}", note=note):
+        a = store.get_approval(aid)
+        state = a.status if a else "unknown id"
+        err.print(f"[red]error:[/red] approval {aid} is not pending ({state})")
+        raise typer.Exit(code=1)
+    out.print(f"{'Approved' if status == 'approved' else 'Denied'} {aid}.")
+
+
+@approvals_app.command("approve")
+def approvals_approve(
+    approval_id: Annotated[str, typer.Argument(help="Id from 'mcpshield approvals list'.")],
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    note: Annotated[str | None, typer.Option(help="Recorded with the decision.")] = None,
+) -> None:
+    """Let a waiting call through."""
+    _decide(config, approval_id, "approved", note)
+
+
+@approvals_app.command("deny")
+def approvals_deny(
+    approval_id: Annotated[str, typer.Argument(help="Id from 'mcpshield approvals list'.")],
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    note: Annotated[str | None, typer.Option(help="Reason shown to the client.")] = None,
+) -> None:
+    """Refuse a waiting call (the client gets the note as the reason)."""
+    _decide(config, approval_id, "denied", note)
+
+
 # --------------------------------------------------------------------------- stubs
 
 
 @policy_app.command("test")
 def policy_test(
-    requests_file: Annotated[Path, typer.Argument(help="YAML/JSON file of sample requests.")],
+    requests_file: Annotated[Path, typer.Argument(help="YAML file of sample requests.")],
     config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    policy_file: Annotated[
+        Path | None, typer.Option("--policy", "-p", help="Policy file (default: from config).")
+    ] = None,
+    verbose: Annotated[
+        bool, typer.Option("-v", help="Show why earlier rules didn't match.")
+    ] = False,
 ) -> None:
-    """Evaluate sample requests against the policy and show the deciding rule."""
-    _not_yet("M4")
+    """Evaluate sample requests against the policy and show the deciding rule.
+
+    Exits 1 if any request has an ``expect:`` that the policy doesn't produce,
+    so a policy file can be tested in CI like code.
+    """
+    from mcpshield.policy.engine import PolicyError, load_policy
+    from mcpshield.policy.testing import SampleError, load_samples, run_samples
+
+    try:
+        if policy_file is None:
+            cfg = _load(config)
+            if cfg.policy.file is None:
+                err.print("[red]error:[/red] no policy.file in config; pass --policy")
+                raise typer.Exit(code=1)
+            policy_file = cfg.policy.file
+        policy = load_policy(policy_file)
+        samples = load_samples(requests_file)
+    except (PolicyError, SampleError) as e:
+        err.print(f"[red]error:[/red] {e}")
+        raise typer.Exit(code=1) from None
+
+    results = run_samples(policy, samples, explain=verbose)
+    colours = {"allow": "green", "deny": "red", "require_approval": "yellow", "redact": "cyan"}
+    table = Table(title=f"Policy {policy_file}", title_justify="left")
+    for col in ("#", "request", "identity", "target", "decision", "rule", "reason", "expected"):
+        table.add_column(col, overflow="fold")
+    failures = 0
+    for i, r in enumerate(results, 1):
+        d = r.decision
+        if r.expected is None:
+            exp = "-"
+        elif r.ok:
+            exp = "[green]✓[/green]"
+        else:
+            exp = f"[red]✗ {r.expected}[/red]"
+            failures += 1
+        table.add_row(
+            str(i),
+            r.sample.name,
+            r.sample.identity,
+            r.sample.target,
+            f"[{colours[d.action]}]{d.action}[/{colours[d.action]}]",
+            d.rule_label,
+            d.reason,
+            exp,
+        )
+    out.print(table)
+    if verbose:
+        for i, r in enumerate(results, 1):
+            for line in r.decision.trace:
+                out.print(f"  #{i} {line}", highlight=False)
+    if failures:
+        err.print(f"[red]{failures} expectation(s) failed[/red]")
+        raise typer.Exit(code=1)
 
 
 @tools_app.command("list")

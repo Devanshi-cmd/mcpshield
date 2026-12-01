@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 
 
 class Hooks:
+    async def background(self) -> None:
+        """Long-running work (policy hot reload...), run in the gateway's task group."""
+
     async def on_request(self, ctx: RequestContext, params: JSONObject | None) -> None:
         """Every client request, before anything else (auth'd identity known)."""
 
