@@ -1,0 +1,324 @@
+"""Gateway configuration (``mcpshield.yaml``), validated with Pydantic.
+
+Design notes:
+
+* Every model uses ``extra="forbid"`` so a typo in a security setting
+  (``alowed_origins``) is a load error, not a silently ignored key.
+* Upstream credentials are only ever held as :class:`pydantic.SecretStr`, so
+  they are masked in ``repr()``, logs and tracebacks. They can be written as
+  ``${ENV_VAR}`` references, expanded from the *gateway's* environment at load
+  time, so the YAML file itself can be committed without secrets.
+* stdio upstreams get a clean environment: only ``inherit_env`` names plus the
+  explicit ``env`` mapping are passed to the child process.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+DEFAULT_CONFIG_PATH = Path("mcpshield.yaml")
+
+#: Separator between upstream name and tool name in the aggregated namespace
+#: (``github__create_issue``). Upstream names may not contain it.
+NAMESPACE_SEPARATOR = "__"
+
+_UPSTREAM_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+_ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+class ConfigError(Exception):
+    """Raised when the configuration file cannot be loaded or is invalid."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+def _expand_secret(value: str, info: ValidationInfo, where: str) -> SecretStr:
+    """Expand ``${VAR}`` references from the environment passed in the context.
+
+    Error messages name the *variable*, never its value.
+    """
+    environ: Mapping[str, str] = (info.context or {}).get("environ", os.environ)
+
+    def repl(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in environ:
+            raise ValueError(f"{where}: environment variable ${{{name}}} is not set")
+        return environ[name]
+
+    return SecretStr(_ENV_REF_RE.sub(repl, value))
+
+
+# --------------------------------------------------------------------------- limits
+
+
+class Limits(_Strict):
+    """Global safety limits. Every request has a timeout and a size cap."""
+
+    max_message_bytes: int = Field(default=4 * 1024 * 1024, ge=1024, le=256 * 1024 * 1024)
+    request_timeout_s: float = Field(default=60.0, gt=0, le=3600)
+    connect_timeout_s: float = Field(default=20.0, gt=0, le=600)
+    max_in_flight_per_client: int = Field(default=32, ge=1, le=10_000)
+
+
+# --------------------------------------------------------------------------- downstream
+
+
+class StdioDownstream(_Strict):
+    enabled: bool = True
+    #: stdio has no transport-level auth: whoever launched the process is this identity.
+    identity: str = "local"
+
+
+class HttpDownstream(_Strict):
+    enabled: bool = False
+    #: Bind to loopback by default (spec: local servers SHOULD bind to 127.0.0.1).
+    host: str = "127.0.0.1"
+    port: int = Field(default=8765, ge=1, le=65535)
+    path: str = "/mcp"
+    #: Allowed ``Origin`` header values (DNS-rebinding protection). Requests with
+    #: no Origin (non-browser clients) are allowed; any other Origin gets 403.
+    allowed_origins: tuple[str, ...] = ()
+
+    @field_validator("path")
+    @classmethod
+    def _path_starts_with_slash(cls, v: str) -> str:
+        if not v.startswith("/"):
+            raise ValueError("path must start with '/'")
+        return v
+
+
+class DownstreamConfig(_Strict):
+    stdio: StdioDownstream = StdioDownstream()
+    http: HttpDownstream = HttpDownstream()
+
+
+# --------------------------------------------------------------------------- auth
+
+
+class ApiKeyEntry(_Strict):
+    """An HTTP client API key. Only the SHA-256 of the key is stored.
+
+    Keys are 256-bit random tokens (see ``mcpshield keys new``), so a fast hash
+    is appropriate; a password KDF would only add latency to every request.
+    """
+
+    id: str = Field(min_length=1, max_length=64)
+    identity: str = Field(min_length=1, max_length=128)
+    key_sha256: str
+
+    @field_validator("key_sha256")
+    @classmethod
+    def _is_hex_digest(cls, v: str) -> str:
+        v = v.lower()
+        if not _SHA256_HEX_RE.fullmatch(v):
+            raise ValueError("key_sha256 must be a 64-character hex SHA-256 digest")
+        return v
+
+
+class AuthConfig(_Strict):
+    api_keys: tuple[ApiKeyEntry, ...] = ()
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> AuthConfig:
+        ids = [k.id for k in self.api_keys]
+        if len(ids) != len(set(ids)):
+            raise ValueError("api_keys ids must be unique")
+        return self
+
+
+# --------------------------------------------------------------------------- upstreams
+
+Era = Literal["auto", "modern", "legacy"]
+
+
+class _UpstreamBase(_Strict):
+    enabled: bool = True
+    #: Protocol era to use with this upstream. ``auto`` probes (server/discover)
+    #: and falls back to the legacy initialize handshake.
+    era: Era = "auto"
+    #: Per-call timeout override (defaults to ``limits.request_timeout_s``).
+    timeout_s: float | None = Field(default=None, gt=0, le=3600)
+    #: Per-client upstream connections are closed after this much inactivity.
+    idle_timeout_s: float = Field(default=600.0, gt=0)
+
+
+class StdioUpstream(_UpstreamBase):
+    transport: Literal["stdio"]
+    command: str = Field(min_length=1)
+    args: tuple[str, ...] = ()
+    cwd: Path | None = None
+    #: Names of gateway environment variables copied through unchanged.
+    inherit_env: tuple[str, ...] = ("PATH", "HOME")
+    #: Extra variables for the child. Values may use ``${GATEWAY_VAR}``.
+    env: dict[str, SecretStr] = Field(default_factory=dict)
+
+    @field_validator("inherit_env")
+    @classmethod
+    def _valid_names(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        for name in v:
+            if not _ENV_NAME_RE.fullmatch(name):
+                raise ValueError(f"invalid environment variable name: {name!r}")
+        return v
+
+    @field_validator("env", mode="before")
+    @classmethod
+    def _expand_env(cls, v: Any, info: ValidationInfo) -> Any:
+        if not isinstance(v, dict):
+            return v
+        out: dict[str, SecretStr] = {}
+        for key, raw in v.items():
+            if not isinstance(key, str) or not _ENV_NAME_RE.fullmatch(key):
+                raise ValueError(f"invalid environment variable name: {key!r}")
+            out[key] = _expand_secret(str(raw), info, f"env.{key}")
+        return out
+
+    def child_environment(self, gateway_environ: Mapping[str, str] | None = None) -> dict[str, str]:
+        """Build the minimal environment for the spawned upstream process."""
+        source = os.environ if gateway_environ is None else gateway_environ
+        child = {name: source[name] for name in self.inherit_env if name in source}
+        child.update({k: s.get_secret_value() for k, s in self.env.items()})
+        return child
+
+
+class HttpUpstream(_UpstreamBase):
+    transport: Literal["http"]
+    url: str
+    #: Extra HTTP headers (e.g. ``Authorization: Bearer ${GITHUB_TOKEN}``).
+    headers: dict[str, SecretStr] = Field(default_factory=dict)
+
+    @field_validator("url")
+    @classmethod
+    def _http_url(cls, v: str) -> str:
+        if not (v.startswith("https://") or v.startswith("http://")):
+            raise ValueError("url must be http:// or https://")
+        return v
+
+    @field_validator("headers", mode="before")
+    @classmethod
+    def _expand_headers(cls, v: Any, info: ValidationInfo) -> Any:
+        if not isinstance(v, dict):
+            return v
+        return {str(k): _expand_secret(str(raw), info, f"headers.{k}") for k, raw in v.items()}
+
+
+UpstreamConfig = Annotated[StdioUpstream | HttpUpstream, Field(discriminator="transport")]
+
+
+# --------------------------------------------------------------------------- other sections
+
+
+class PolicyConfig(_Strict):
+    file: Path | None = None
+    hot_reload: bool = True
+
+
+class LLMConfig(_Strict):
+    """Optional LLM second-opinion classifier. The gateway works fully without it."""
+
+    enabled: bool = False
+    model: str = "claude-haiku-5-5"
+    cache_path: Path = Path(".mcpshield/llm_cache.db")
+
+
+class AuditConfig(_Strict):
+    db_path: Path = Path(".mcpshield/audit.db")
+    #: ``metadata``: who/what/decision/latency only. ``full``: also the (redacted) payloads.
+    payloads: Literal["metadata", "full"] = "metadata"
+
+
+class DashboardConfig(_Strict):
+    enabled: bool = True
+    host: str = "127.0.0.1"
+    port: int = Field(default=8766, ge=1, le=65535)
+
+
+class ShieldConfig(_Strict):
+    version: Literal[1] = 1
+    downstream: DownstreamConfig = DownstreamConfig()
+    auth: AuthConfig = AuthConfig()
+    upstreams: dict[str, UpstreamConfig] = Field(default_factory=dict)
+    limits: Limits = Limits()
+    policy: PolicyConfig = PolicyConfig()
+    llm: LLMConfig = LLMConfig()
+    audit: AuditConfig = AuditConfig()
+    dashboard: DashboardConfig = DashboardConfig()
+
+    @field_validator("upstreams")
+    @classmethod
+    def _upstream_names(cls, v: dict[str, Any]) -> dict[str, Any]:
+        for name in v:
+            if not _UPSTREAM_NAME_RE.fullmatch(name):
+                raise ValueError(
+                    f"upstream name {name!r} must match {_UPSTREAM_NAME_RE.pattern} "
+                    f"(it becomes the tool namespace prefix '{name}{NAMESPACE_SEPARATOR}')"
+                )
+        return v
+
+    def resolve_paths(self, base_dir: Path) -> ShieldConfig:
+        """Return a copy with relative file paths resolved against ``base_dir``."""
+
+        def r(p: Path) -> Path:
+            return p if p.is_absolute() else (base_dir / p).resolve()
+
+        return self.model_copy(
+            update={
+                "policy": self.policy.model_copy(
+                    update={"file": r(self.policy.file) if self.policy.file else None}
+                ),
+                "llm": self.llm.model_copy(update={"cache_path": r(self.llm.cache_path)}),
+                "audit": self.audit.model_copy(update={"db_path": r(self.audit.db_path)}),
+            }
+        )
+
+
+def load_config(
+    path: Path | str = DEFAULT_CONFIG_PATH, *, environ: Mapping[str, str] | None = None
+) -> ShieldConfig:
+    """Load and validate a config file. Relative paths resolve against its directory."""
+    path = Path(path)
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as e:
+        raise ConfigError(f"config file not found: {path}") from e
+    except yaml.YAMLError as e:
+        raise ConfigError(f"invalid YAML in {path}: {e}") from e
+    return parse_config(raw if raw is not None else {}, base_dir=path.parent, environ=environ)
+
+
+def parse_config(
+    data: Any, *, base_dir: Path | None = None, environ: Mapping[str, str] | None = None
+) -> ShieldConfig:
+    """Validate an already-parsed config mapping."""
+    from pydantic import ValidationError
+
+    if not isinstance(data, dict):
+        raise ConfigError("config root must be a mapping")
+    context = {"environ": os.environ if environ is None else environ}
+    try:
+        cfg = ShieldConfig.model_validate(data, context=context)
+    except ValidationError as e:
+        # Pydantic includes the offending *input* in its messages; for secret
+        # fields that could be a credential, so we rebuild the message from
+        # locations and messages only.
+        lines = [f"  {'.'.join(str(p) for p in err['loc'])}: {err['msg']}" for err in e.errors()]
+        raise ConfigError("invalid configuration:\n" + "\n".join(lines)) from None
+    return cfg.resolve_paths(base_dir.resolve()) if base_dir is not None else cfg

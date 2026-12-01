@@ -1,0 +1,55 @@
+# MCPShield configuration. Copy to mcpshield.yaml and edit.
+# Validate with:  uv run mcpshield config check -c mcpshield.yaml
+version: 1
+
+downstream:
+  stdio:
+    enabled: true
+    identity: local          # stdio has no transport auth: the launching user is this identity
+  http:
+    enabled: false
+    host: 127.0.0.1          # loopback by default (DNS-rebinding protection)
+    port: 8765
+    path: /mcp
+    allowed_origins: []      # browser Origins allowed to call the gateway
+
+auth:
+  # Generate with: uv run mcpshield keys new --identity ci-bot
+  api_keys: []
+
+# Each upstream name becomes its tool namespace: filesystem__read_file
+upstreams:
+  filesystem:
+    transport: stdio
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "./sandbox"]
+    inherit_env: [PATH, HOME]     # ONLY these gateway env vars reach the child
+    env: {}
+
+  # github:
+  #   transport: http
+  #   url: https://api.githubcopilot.com/mcp/
+  #   headers:
+  #     Authorization: "Bearer ${GITHUB_TOKEN}"   # expanded from the gateway's env; never logged
+
+limits:
+  max_message_bytes: 4194304
+  request_timeout_s: 60
+  connect_timeout_s: 20
+
+policy:
+  file: policies/default.yaml
+  hot_reload: true
+
+llm:
+  enabled: false
+  model: claude-haiku-5-5
+
+audit:
+  db_path: .mcpshield/audit.db
+  payloads: metadata         # or "full" (payloads are redacted before writing)
+
+dashboard:
+  enabled: true
+  host: 127.0.0.1
+  port: 8766
