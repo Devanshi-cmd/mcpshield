@@ -12,3 +12,4 @@ mcpshield.yaml
 sandbox/
 node_modules/
 .env
+.mcp.json

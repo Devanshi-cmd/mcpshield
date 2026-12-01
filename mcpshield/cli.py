@@ -7,7 +7,9 @@ milestone that implements them.
 
 from __future__ import annotations
 
+import contextlib
 import os
+import sys
 from pathlib import Path
 from typing import Annotated, NoReturn
 
@@ -103,10 +105,28 @@ def run(
     config: ConfigOpt = DEFAULT_CONFIG_PATH,
     stdio: Annotated[bool, typer.Option("--stdio", help="Serve MCP on stdin/stdout.")] = False,
     http: Annotated[bool, typer.Option("--http", help="Serve MCP over Streamable HTTP.")] = False,
+    log_level: Annotated[str, typer.Option(help="Log level (logs go to stderr).")] = "INFO",
 ) -> None:
     """Run the gateway."""
-    _load(config)
-    _not_yet("M2 (stdio) / M3 (HTTP)")
+    cfg = _load(config)
+    if http:
+        _not_yet("M3 (Streamable HTTP)")
+    if not cfg.downstream.stdio.enabled:
+        err.print("[red]error:[/red] downstream.stdio.enabled is false")
+        raise typer.Exit(code=1)
+    import anyio
+
+    from mcpshield.proxy.gateway import configure_logging, run_stdio
+
+    configure_logging(log_level.upper())
+    with contextlib.suppress(KeyboardInterrupt):
+        anyio.run(run_stdio, cfg)
+    # Upstreams are shut down by now. Exit without joining the worker thread
+    # that may still be blocked reading our stdin (it can't be interrupted),
+    # otherwise the client would have to escalate to SIGKILL.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 # --------------------------------------------------------------------------- config

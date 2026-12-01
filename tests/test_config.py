@@ -124,3 +124,17 @@ def test_duplicate_api_key_ids_rejected() -> None:
 def test_missing_file() -> None:
     with pytest.raises(ConfigError, match="not found"):
         load_config(REPO / "does-not-exist.yaml")
+
+
+def test_stdio_upstream_cwd_resolves_against_config_dir(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "gw.yaml"
+    cfg_file.write_text(
+        "upstreams:\n"
+        "  a: {transport: stdio, command: x}\n"
+        "  b: {transport: stdio, command: x, cwd: sub}\n"
+    )
+    cfg = load_config(cfg_file, environ={})
+    a, b = cfg.upstreams["a"], cfg.upstreams["b"]
+    assert isinstance(a, StdioUpstream) and isinstance(b, StdioUpstream)
+    assert a.cwd == tmp_path.resolve()
+    assert b.cwd == (tmp_path / "sub").resolve()

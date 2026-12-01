@@ -3,6 +3,42 @@
 Spec basis: MCP `2026-07-28` (modern, stateless) + legacy handshake-era peers.
 See [MCP_NOTES.md](MCP_NOTES.md).
 
+## SDK vs raw JSON-RPC (why the proxy core is raw)
+
+The build prompt asks for the official SDK on both sides, with raw JSON-RPC
+only where the SDK can't intercept what we need. M2 found three such places,
+all in the message path:
+
+1. **The typed models drop unknown fields.** `mcp_types` models use pydantic's
+   default `extra="ignore"`, so a typed round-trip through `Server`/`ClientSession`
+   silently removes vendor fields, unknown `_meta`, new spec fields and
+   extension data. A proxy built that way is not transparent, and a security
+   gateway must forward exactly what it inspected.
+2. **`mcp.client.stdio` always merges `HOME, LOGNAME, PATH, SHELL, TERM, USER`**
+   into the child environment, which breaks rule 5 ("only variables listed
+   in config are passed").
+3. **Both SDK stdio readers buffer a line with no size limit**, which breaks
+   rule 4 (message size cap).
+
+So `mcpshield/proxy/` works on raw JSON objects over its own size-capped
+newline framing (`framing.py`, `transports.py`). Where the SDK is still used:
+`mcp_types` for typed *reads*, the Streamable HTTP client transport for HTTP
+upstreams (M3; it yields raw-dict JSON-RPC envelopes), `MCPServer` for the
+attack-lab servers, and `mcp.Client` in the demo agent.
+
+## Findings from real clients (M2)
+
+| Peer | Era observed |
+|---|---|
+| Claude Code 2.1.325 | **modern** (`2026-07-28`); opens `subscriptions/listen` if `listChanged` is advertised |
+| `@modelcontextprotocol/server-filesystem` 2.4.1 | **legacy** (`2025-11-25`); rejects `server/discover`, so the fallback is fast |
+
+So the very first real deployment is a modern client in front of a legacy
+server, and per-hop `_meta` translation is required from day one.
+Claude Code waits only ~100 ms after SIGINT before sending SIGTERM. The gateway's
+spec-compliant upstream shutdown (close stdin, wait, then signal) takes about
+270 ms, so Claude Code logs "SIGINT failed", but the exit is still clean.
+
 ## Components
 
 ```

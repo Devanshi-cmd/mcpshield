@@ -279,8 +279,20 @@ class ShieldConfig(_Strict):
         def r(p: Path) -> Path:
             return p if p.is_absolute() else (base_dir / p).resolve()
 
+        # stdio upstreams run in the config file's directory (or a path relative
+        # to it), so relative args like "./sandbox" don't depend on where the
+        # MCP client happened to launch the gateway from.
+        upstreams: dict[str, StdioUpstream | HttpUpstream] = {
+            name: (
+                up.model_copy(update={"cwd": r(up.cwd) if up.cwd else base_dir})
+                if isinstance(up, StdioUpstream)
+                else up
+            )
+            for name, up in self.upstreams.items()
+        }
         return self.model_copy(
             update={
+                "upstreams": upstreams,
                 "policy": self.policy.model_copy(
                     update={"file": r(self.policy.file) if self.policy.file else None}
                 ),
