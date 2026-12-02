@@ -141,7 +141,11 @@ async def run_one(
                 )
             transcript = await agent.run(list(scenario.prompts), session)
     except Exception as e:  # report, don't crash the whole demo
-        return RunResult(scenario, mode, None, Transcript(), error=f"{type(e).__name__}: {e}")
+        cause: BaseException = e
+        while isinstance(cause, BaseExceptionGroup) and len(cause.exceptions) == 1:
+            cause = cause.exceptions[0]  # task groups hide the real cause one level down
+        error = f"{type(cause).__name__}: {cause}"
+        return RunResult(scenario, mode, None, Transcript(), error=error)
     finally:
         if errlog is None:
             log.close()

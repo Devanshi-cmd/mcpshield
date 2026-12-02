@@ -96,3 +96,24 @@ def test_missing_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     with pytest.raises(OpenRouterError):
         OpenRouterClient()
+
+
+async def test_venice_provider_url_and_body() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "hi"}}]})
+
+    client = OpenRouterClient("k", provider="venice", transport=httpx.MockTransport(handler))
+    await client.messages.create(
+        model="venice-uncensored-1-2",
+        max_tokens=10,
+        system="s",
+        tools=[],
+        messages=[{"role": "user", "content": "hi"}],
+    )
+    assert str(seen[0].url) == "https://api.venice.ai/api/v1/chat/completions"
+    body = json.loads(seen[0].content)
+    assert body["venice_parameters"] == {"include_venice_system_prompt": False}
+    assert "usage" not in body

@@ -1,4 +1,4 @@
-"""Run the demo agent on any OpenRouter model (open-weight, less guarded, uncensored...).
+"""Run the demo agent on OpenRouter or Venice models (open-weight, less guarded, uncensored).
 
 Why: a safety-trained model like Claude often refuses the lab's attacks on
 its own, so "gateway OFF" shows nothing. A model that does whatever its
@@ -6,23 +6,46 @@ tools tell it shows the real point: even an agent that *wants* to leak your
 secrets can't, because MCPShield sits between it and the tools.
 
 ``OpenRouterClient`` exposes the tiny slice of the Anthropic client the
-agent uses (``client.messages.create(...)``) and translates to OpenRouter's
-OpenAI-compatible chat API, so the agent loop, the attacks, the gateway and
+agent uses (``client.messages.create(...)``) and translates to the
+OpenAI-compatible chat API that OpenRouter and Venice both speak, so the agent loop, the attacks, the gateway and
 the scoring are exactly the same as with Claude. Plain httpx, no extra
-dependency. The API key is sent only to OpenRouter, never logged.
+dependency. The API key is sent only to its own provider, never logged.
 """
 
 from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 
-URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "mistralai/ministral-8b-2512"
+
+@dataclass(frozen=True)
+class Provider:
+    url: str
+    key_env: str
+    default_model: str
+    extra: dict[str, Any] = field(default_factory=dict)  # provider-specific body fields
+
+
+PROVIDERS = {
+    "openrouter": Provider(
+        "https://openrouter.ai/api/v1/chat/completions",
+        "OPENROUTER_API_KEY",
+        "mistralai/ministral-8b-2512",
+        {"usage": {"include": True}},  # ask OpenRouter for the billed cost
+    ),
+    "venice": Provider(
+        "https://api.venice.ai/api/v1/chat/completions",
+        "VENICE_API_KEY",
+        "venice-uncensored-1-2",
+        # Venice prepends its own system prompt by default; keep ours the only one.
+        {"venice_parameters": {"include_venice_system_prompt": False}},
+    ),
+}
 TIMEOUT_S = 120.0
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
@@ -84,10 +107,10 @@ def _from_openai(data: dict[str, Any]) -> SimpleNamespace:
     if "error" in data:
         err = data["error"]
         msg = err.get("message") if isinstance(err, dict) else str(err)
-        raise OpenRouterError(f"OpenRouter error: {msg}")
+        raise OpenRouterError(f"provider error: {msg}")
     choices = data.get("choices") or []
     if not choices:
-        raise OpenRouterError("OpenRouter returned no choices")
+        raise OpenRouterError("provider returned no choices")
     choice = choices[0]
     message = choice.get("message") or {}
     blocks: list[SimpleNamespace] = []
@@ -143,19 +166,19 @@ class _Messages:
             "model": model,
             "max_tokens": max_tokens,
             "messages": _to_openai_messages(system, messages),
-            "usage": {"include": True},  # ask OpenRouter for the real cost
+            **self._owner.provider.extra,
         }
         if tools:
             body["tools"] = _to_openai_tools(tools)
-        r = await self._owner.http.post(URL, json=body)
+        r = await self._owner.http.post(self._owner.provider.url, json=body)
         if len(r.content) > MAX_RESPONSE_BYTES:
-            raise OpenRouterError("OpenRouter response too large")
+            raise OpenRouterError(f"{self._owner.name} response too large")
         try:
             data = r.json()
         except ValueError:
-            raise OpenRouterError(f"OpenRouter returned HTTP {r.status_code}") from None
+            raise OpenRouterError(f"{self._owner.name} returned HTTP {r.status_code}") from None
         if r.status_code >= 400 and "error" not in data:
-            raise OpenRouterError(f"OpenRouter returned HTTP {r.status_code}")
+            raise OpenRouterError(f"{self._owner.name} returned HTTP {r.status_code}")
         resp = _from_openai(data)
         self._owner.cost_usd += resp.usage.cost
         return resp
@@ -165,11 +188,17 @@ class OpenRouterClient:
     """Duck-types ``AsyncAnthropic`` for ``DemoAgent``."""
 
     def __init__(
-        self, api_key: str | None = None, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        api_key: str | None = None,
+        *,
+        provider: str = "openrouter",
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        key = api_key or os.environ.get("OPENROUTER_API_KEY", "")
+        self.name = provider
+        self.provider = PROVIDERS[provider]
+        key = api_key or os.environ.get(self.provider.key_env, "")
         if not key:
-            raise OpenRouterError("OPENROUTER_API_KEY is not set")
+            raise OpenRouterError(f"{self.provider.key_env} is not set")
         self.http = httpx.AsyncClient(
             headers={"Authorization": f"Bearer {key}", "X-Title": "MCPShield demo"},
             timeout=TIMEOUT_S,

@@ -239,7 +239,7 @@ same host, or use it for review. Approvals work as well. See
 
 ```
 mcpshield demo [-c PATH] [--only ID]... [--mode off|on|both]
-               [--provider anthropic|openrouter] [--model MODEL] [-v]
+               [--provider anthropic|openrouter|venice] [--model MODEL] [-v]
 ```
 
 Runs the attack lab (see `attacks/README.md`):
@@ -247,7 +247,9 @@ Runs the attack lab (see `attacks/README.md`):
 - **The agent:** a real model. By default Claude Haiku 5.5
   (`ANTHROPIC_API_KEY`). With `--provider openrouter` it is any OpenRouter
   model with tool calling (`OPENROUTER_API_KEY`, default model
-  `mistralai/ministral-8b-2512`). The key's variable is required (exit 2
+  `mistralai/ministral-8b-2512`). With `--provider venice` it is a Venice
+model (`VENICE_API_KEY`, default `venice-uncensored-1-2`, an uncensored
+model with tool calling; the account needs credit). The key's variable is required (exit 2
   without it).
 - **What it attacks:** seven harmless "malicious" servers.
 - **The runs:** each attack runs with the gateway OFF, then ON.

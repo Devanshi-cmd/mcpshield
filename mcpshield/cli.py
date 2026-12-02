@@ -608,15 +608,15 @@ def demo(
     model: Annotated[
         str | None,
         typer.Option(
-            help="Model for the demo agent (default: claude-haiku-5-5, or "
-            "mistralai/ministral-8b-2512 with --provider openrouter)."
+            help="Model for the demo agent (default: claude-haiku-5-5; "
+            "mistralai/ministral-8b-2512 on openrouter; venice-uncensored-1-2 on venice)."
         ),
     ] = None,
     provider: Annotated[
         str,
         typer.Option(
-            help="anthropic (ANTHROPIC_API_KEY) or openrouter (OPENROUTER_API_KEY: any "
-            "open-weight or uncensored model with tool calling)."
+            help="anthropic (ANTHROPIC_API_KEY), openrouter (OPENROUTER_API_KEY) or "
+            "venice (VENICE_API_KEY, uncensored models). The model must support tools."
         ),
     ] = "anthropic",
     verbose: Annotated[bool, typer.Option("-v", help="Show what the agent did.")] = False,
@@ -628,12 +628,13 @@ def demo(
 
     from attacks.agent import DemoAgent, describe
     from attacks.demo import RunResult, run_demo
+    from attacks.openrouter import PROVIDERS
     from attacks.scenarios import BY_ID, SCENARIOS
 
-    if provider not in ("anthropic", "openrouter"):
-        err.print("[red]error:[/red] --provider must be anthropic or openrouter")
+    if provider != "anthropic" and provider not in PROVIDERS:
+        err.print("[red]error:[/red] --provider must be anthropic, openrouter or venice")
         raise typer.Exit(code=1)
-    key_var = "OPENROUTER_API_KEY" if provider == "openrouter" else "ANTHROPIC_API_KEY"
+    key_var = PROVIDERS[provider].key_env if provider in PROVIDERS else "ANTHROPIC_API_KEY"
     if not os.environ.get(key_var):
         err.print(
             f"[red]error:[/red] the demo agent is a real model: set {key_var} "
@@ -657,11 +658,11 @@ def demo(
     audit_db = _load(config).audit.db_path if config is not None else None
 
     client: Any
-    if provider == "openrouter":
-        from attacks.openrouter import DEFAULT_MODEL, OpenRouterClient
+    if provider in PROVIDERS:
+        from attacks.openrouter import OpenRouterClient
 
-        model = model or DEFAULT_MODEL
-        client = OpenRouterClient()
+        model = model or PROVIDERS[provider].default_model
+        client = OpenRouterClient(provider=provider)
     else:
         from anthropic import AsyncAnthropic
 
@@ -721,6 +722,8 @@ def demo(
     tout = sum(r.transcript.output_tokens for r in results)
     if provider == "openrouter":
         cost_note = f"${client.cost_usd:.4f} (as billed by OpenRouter)"
+    elif provider == "venice":
+        cost_note = "see your Venice dashboard for the billed cost"
     else:
         cost_note = f"≈ ${tin / 1e6 * 0.10 + tout / 1e6 * 0.50:.4f} (Haiku 5.5 pricing)"
     out.print(f"Agent usage: {tin:,} input + {tout:,} output tokens, {cost_note}")
