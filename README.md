@@ -7,7 +7,7 @@ policy engine, threat detection (tool poisoning, rug pulls, shadowing, response
 injection, secret leakage, exfiltration chains), rate limits, and a
 tamper-evident audit log.
 
-> Status: **M7, gateway with auth, policy, threat detection, an attack lab, a hash-chained audit log, rate limits and a dashboard.**
+> Status: **M8, gateway with auth, policy, threat detection, an attack lab, a hash-chained audit log, rate limits and a dashboard.**
 > See `docs/MCP_NOTES.md` (spec summary), `docs/DESIGN.md` (design and
 > findings), `docs/POLICY.md` (policy reference) and `docs/DETECTORS.md`.
 
@@ -64,6 +64,29 @@ uv run mcpshield audit verify            # detects edited or deleted records
 uv run mcpshield audit export -o audit.jsonl
 uv run mcpshield dashboard               # or served by `mcpshield run` (login URL in the log)
 ```
+
+### How it works (animated)
+
+The dashboard's **How it works** tab explains MCPShield visually with nine
+scripted scenarios:
+
+1. normal call
+2. tool poisoning
+3. rug pull
+4. shadowing
+5. response injection
+6. secret leak (DLP)
+7. exfiltration chain
+8. human approval
+9. audit hash chain
+
+You can play, pause and step through each one, scrub the timeline, and
+change the speed from 0.25× to 4×. A narration panel explains each step,
+and an inspector shows the real JSON-RPC messages. A **Live** toggle
+animates real traffic from the audit log.
+
+Scenarios are JSON timelines in `mcpshield/dashboard/static/scenarios/`, so
+adding one needs no engine changes.
 
 ### Attack lab
 

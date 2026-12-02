@@ -34,7 +34,7 @@
   CLIENTS.forEach(([id, , , y]) => (A["client:" + id] = [168, y]));
   UPSTREAMS.forEach(([id, , , y]) => (A["up:" + id] = [1032, y]));
   STAGES.forEach(([id, , , x]) => (A[id] = [x, Y]));
-  CHIPS.forEach((id, i) => (A[id] = [667, 222 + i * 26]));
+  CHIPS.forEach((id, i) => (A[id] = [667, 236 + i * 25]));
 
   const INFO = {
     auth: ["Authentication", "Every client has an identity: stdio clients get a configured one, HTTP clients send an API key (stored only as a hash). Unknown callers are rejected.", "DESIGN.md"],
@@ -412,9 +412,12 @@
     setPlayIcon();
   }
 
+  // Step i spans (stepTimes[i], end(i)]. Paused exactly at a boundary, the
+  // caption belongs to the step that just finished playing.
+  function end(i) { return i + 1 < stepTimes.length ? stepTimes[i + 1] : tl.duration(); }
   function stepAt(time) {
     let s = 0;
-    for (let i = 0; i < stepTimes.length; i++) if (time >= stepTimes[i] - 1e-6) s = i;
+    for (let i = 0; i < stepTimes.length; i++) if (time > stepTimes[i] + 1e-4) s = i;
     return s;
   }
   function onUpdate() {
@@ -444,10 +447,13 @@
     if (reduced) {
       // static frames, same captions: jump step by step without tweening
       const next = () => {
-        const s = stepAt(tl.time());
-        if (s >= stepTimes.length - 1 && tl.progress() > 0) { tl.progress(1); stopReduced(); root.dataset.state = "ended"; return; }
-        tl.seek(tl.progress() === 0 && current <= 0 ? stepTimes[1] || tl.duration() : (stepTimes[s + 2] != null ? stepTimes[s + 2] - 0.001 : tl.duration()));
+        const t = tl.time();
+        const s = stepAt(t);
+        if (t >= tl.duration() - 1e-4) { stopReduced(); root.dataset.state = "ended"; return; }
+        const atEnd = t > 0 && Math.abs(t - end(s)) < 1e-3;
+        tl.seek(t < 1e-4 ? end(0) : atEnd ? end(Math.min(s + 1, stepTimes.length - 1)) : end(s));
         onUpdate();
+        if (tl.time() >= tl.duration() - 1e-4) { stopReduced(); root.dataset.state = "ended"; }
       };
       next();
       reducedTimer = setInterval(next, 2600 / SPEEDS[Number($("speed").value)]);
@@ -460,17 +466,20 @@
   function stepFwd() {
     if (!tl) return;
     pause();
-    const s = stepAt(tl.time());
-    const target = s + 1 < stepTimes.length ? stepTimes[s + 1] : tl.duration();
+    const t = tl.time();
+    const s = stepAt(t);
+    const atEnd = t > 0 && Math.abs(t - end(s)) < 1e-3;
+    const target = t < 1e-4 ? end(0) : atEnd ? (s + 1 < stepTimes.length ? end(s + 1) : end(s)) : end(s);
     if (reduced) { tl.seek(target); onUpdate(); return; }
-    tl.tweenTo(target, { onComplete: setPlayIcon });
+    tl.tweenTo(target, { onComplete: () => { onUpdate(); setPlayIcon(); } });
   }
   function stepBack() {
     if (!tl) return;
     pause();
-    const s = stepAt(tl.time());
-    const target = tl.time() - stepTimes[s] > 0.3 ? stepTimes[s] : stepTimes[Math.max(0, s - 1)];
-    tl.seek(target);
+    const t = tl.time();
+    const s = stepAt(t);
+    // back to the end of the previous step (its final frame), or the very start
+    tl.seek(s > 0 && t - stepTimes[s] > 1e-3 ? stepTimes[s] : s > 1 ? stepTimes[s - 1] : 0);
     onUpdate();
   }
 

@@ -51,6 +51,7 @@ from mcpshield.store import PinStore, StateStore
 log = logging.getLogger(__name__)
 
 HERE = Path(__file__).parent
+DOCS_DIR = HERE.parent.parent / "docs"
 COOKIE = "mcpshield_dashboard"
 _LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
 BLOCKED = {"blocked", "quarantined"}
@@ -363,6 +364,13 @@ def create_app(state: DashboardState) -> Starlette:
         names = sorted(p.stem for p in path.glob("*.json"))
         return JSONResponse(names)
 
+    async def docs(request: Request) -> Response:
+        name = request.path_params["name"]
+        path = DOCS_DIR / name
+        if not re.fullmatch(r"[A-Z_]+\.md", name) or not path.is_file():
+            return Response("not found", status_code=404)
+        return Response(path.read_text(encoding="utf-8"), media_type="text/plain; charset=utf-8")
+
     routes = [
         Route("/", guard(index)),
         Route("/fragments/feed", guard(feed)),
@@ -373,6 +381,7 @@ def create_app(state: DashboardState) -> Starlette:
         Route("/fragments/upstreams", guard(upstreams_view)),
         Route("/fragments/usage", guard(usage_view)),
         Route("/how", guard(how)),
+        Route("/docs/{name}", guard(docs)),
         Route("/api/audit", guard(api_audit)),
         Route("/api/scenarios", guard(scenarios)),
         Route("/events/audit", guard(sse_audit)),

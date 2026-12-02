@@ -1,0 +1,111 @@
+{
+ "title": "Human approval",
+ "summary": "A call waits for a person to approve it.",
+ "steps": [
+  {
+   "caption": "The agent wants to write a file. The policy says file changes need a human.",
+   "inspect": {
+    "title": "matching rule",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 7,
+     "method": "tools/call",
+     "params": {
+      "name": "filesystem__write_file",
+      "arguments": {
+       "path": "/srv/app/config.yaml",
+       "content": "debug: true"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {}
+      }
+     }
+    },
+    "yaml": "- id: fs-write-needs-approval\n  match: {tools: [\"filesystem__write_*\"]}\n  action: require_approval"
+   },
+   "actions": [
+    {
+     "do": "packet",
+     "id": "c",
+     "kind": "request",
+     "label": "write_file",
+     "route": [
+      "client:claude-code",
+      "gw.in",
+      "auth",
+      "rate",
+      "policy"
+     ]
+    },
+    {
+     "do": "stage",
+     "stage": "policy",
+     "verdict": "approval",
+     "keep": 5,
+     "rule": "fs-write-needs-approval"
+    }
+   ]
+  },
+  {
+   "caption": "The call pauses. An approval card appears in the dashboard (and in `mcpshield approvals list`), with a timeout.",
+   "actions": [
+    {
+     "do": "ov",
+     "id": "a",
+     "type": "card",
+     "data": {
+      "target": "filesystem__write_file",
+      "identity": "local",
+      "rule": "fs-write-needs-approval",
+      "reason": "file changes need a human's approval",
+      "args": {
+       "path": "/srv/app/config.yaml",
+       "content": "debug: true"
+      }
+     },
+     "pos": {
+      "left": "34%",
+      "top": "6%"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "a",
+     "step": "tick"
+    }
+   ]
+  },
+  {
+   "caption": "A person reviews the arguments and clicks Approve.",
+   "actions": [
+    {
+     "do": "ov-step",
+     "id": "a",
+     "step": "click"
+    }
+   ]
+  },
+  {
+   "caption": "The packet continues to the server. If nobody had answered in time, the call would have been denied.",
+   "actions": [
+    {
+     "do": "ov-hide",
+     "id": "a"
+    },
+    {
+     "do": "move",
+     "id": "c",
+     "route": [
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:filesystem"
+     ],
+     "fade": true
+    }
+   ]
+  }
+ ]
+}

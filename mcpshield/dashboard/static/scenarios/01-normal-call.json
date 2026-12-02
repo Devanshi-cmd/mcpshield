@@ -1,0 +1,397 @@
+{
+ "title": "Normal call",
+ "summary": "A handshake, an aggregated tools/list from three servers, and a clean tools/call round trip.",
+ "steps": [
+  {
+   "caption": "An AI client (here Claude Code) talks to MCPShield as if it were one ordinary MCP server. First it asks what the server supports.",
+   "inspect": {
+    "title": "server/discover (or initialize for older clients)",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 1,
+     "method": "server/discover",
+     "params": {
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {}
+      }
+     }
+    }
+   },
+   "actions": [
+    {
+     "do": "packet",
+     "id": "d1",
+     "kind": "request",
+     "label": "server/discover",
+     "route": [
+      "client:claude-code",
+      "gw.in",
+      "auth"
+     ]
+    },
+    {
+     "do": "stage",
+     "stage": "auth",
+     "verdict": "allow",
+     "rule": "local"
+    },
+    {
+     "do": "move",
+     "id": "d1",
+     "route": [
+      "auth",
+      "gw.in",
+      "client:claude-code"
+     ],
+     "fade": true
+    }
+   ]
+  },
+  {
+   "caption": "MCPShield answers with the capabilities of all its upstream servers combined. Nothing is forwarded yet.",
+   "inspect": {
+    "title": "capabilities",
+    "json": {
+     "resultType": "complete",
+     "supportedVersions": [
+      "2026-07-28"
+     ],
+     "capabilities": {
+      "tools": {
+       "listChanged": true
+      }
+     }
+    }
+   },
+   "actions": [
+    {
+     "do": "packet",
+     "id": "d2",
+     "kind": "response",
+     "label": "capabilities",
+     "route": [
+      "gw.in",
+      "client:claude-code"
+     ],
+     "fade": true
+    }
+   ]
+  },
+  {
+   "caption": "tools/list: the gateway asks each upstream (GitHub, filesystem, database) for its tools…",
+   "actions": [
+    {
+     "do": "packet",
+     "id": "l1",
+     "kind": "request",
+     "label": "tools/list",
+     "route": [
+      "client:claude-code",
+      "gw.in",
+      "auth",
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out"
+     ]
+    },
+    {
+     "do": "packet",
+     "id": "l2",
+     "kind": "request",
+     "label": "tools/list",
+     "route": [
+      "gw.out",
+      "up:github"
+     ],
+     "fade": true,
+     "with": true
+    },
+    {
+     "do": "packet",
+     "id": "l3",
+     "kind": "request",
+     "label": "tools/list",
+     "route": [
+      "gw.out",
+      "up:filesystem"
+     ],
+     "fade": true,
+     "with": true
+    },
+    {
+     "do": "packet",
+     "id": "l4",
+     "kind": "request",
+     "label": "tools/list",
+     "route": [
+      "gw.out",
+      "up:db"
+     ],
+     "fade": true,
+     "with": true
+    },
+    {
+     "do": "hide",
+     "id": "l1"
+    }
+   ]
+  },
+  {
+   "caption": "…and every tool gets its server's name as a prefix, so two servers can never collide or impersonate each other.",
+   "inspect": {
+    "title": "aggregated tools/list",
+    "json": {
+     "tools": [
+      {
+       "name": "github__create_issue"
+      },
+      {
+       "name": "filesystem__read_file"
+      },
+      {
+       "name": "db__query"
+      }
+     ]
+    },
+    "highlight": [
+     "github__",
+     "filesystem__",
+     "db__"
+    ]
+   },
+   "actions": [
+    {
+     "do": "chip",
+     "text": "create_issue",
+     "route": [
+      "up:github",
+      "gw.out"
+     ],
+     "fade": true
+    },
+    {
+     "do": "chip",
+     "text": "read_file",
+     "route": [
+      "up:filesystem",
+      "gw.out"
+     ],
+     "fade": true,
+     "with": true
+    },
+    {
+     "do": "chip",
+     "text": "query",
+     "route": [
+      "up:db",
+      "gw.out"
+     ],
+     "fade": true,
+     "with": true
+    },
+    {
+     "do": "ov",
+     "id": "t",
+     "type": "tools",
+     "data": {
+      "rows": [
+       {
+        "up": "github",
+        "name": "create_issue"
+       },
+       {
+        "up": "filesystem",
+        "name": "read_file"
+       },
+       {
+        "up": "db",
+        "name": "query"
+       }
+      ]
+     },
+     "pos": {
+      "left": "36%",
+      "top": "6%"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "t",
+     "step": "show"
+    },
+    {
+     "do": "ov-step",
+     "id": "t",
+     "step": "prefix"
+    },
+    {
+     "do": "wait",
+     "dur": 0.8
+    },
+    {
+     "do": "ov-hide",
+     "id": "t"
+    }
+   ]
+  },
+  {
+   "caption": "Now a tool call. It passes every stage: who is calling, the rate limit, the policy rule, the detectors, and the audit log.",
+   "inspect": {
+    "title": "tools/call",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 7,
+     "method": "tools/call",
+     "params": {
+      "name": "filesystem__read_file",
+      "arguments": {
+       "path": "/home/me/projects/README.md"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {}
+      }
+     }
+    },
+    "yaml": "- id: fs-read-projects\n  match: {tools: [\"filesystem__read_*\"]}\n  when: {path: {path: \"/home/me/projects/**\"}}\n  action: allow"
+   },
+   "actions": [
+    {
+     "do": "packet",
+     "id": "c",
+     "kind": "request",
+     "label": "read_file",
+     "route": [
+      "client:claude-code",
+      "gw.in",
+      "auth"
+     ]
+    },
+    {
+     "do": "stage",
+     "stage": "auth",
+     "verdict": "allow",
+     "rule": "local"
+    },
+    {
+     "do": "move",
+     "id": "c",
+     "route": [
+      "auth",
+      "rate"
+     ],
+     "dur": 0.5
+    },
+    {
+     "do": "stage",
+     "stage": "rate",
+     "verdict": "allow"
+    },
+    {
+     "do": "move",
+     "id": "c",
+     "route": [
+      "rate",
+      "policy"
+     ],
+     "dur": 0.5
+    },
+    {
+     "do": "stage",
+     "stage": "policy",
+     "verdict": "allow",
+     "rule": "fs-read-projects"
+    },
+    {
+     "do": "move",
+     "id": "c",
+     "route": [
+      "policy",
+      "detect"
+     ],
+     "dur": 0.5
+    },
+    {
+     "do": "stage",
+     "stage": "detect",
+     "verdict": "allow"
+    },
+    {
+     "do": "move",
+     "id": "c",
+     "route": [
+      "detect",
+      "audit"
+     ],
+     "dur": 0.5
+    },
+    {
+     "do": "stage",
+     "stage": "audit",
+     "verdict": "allow"
+    },
+    {
+     "do": "move",
+     "id": "c",
+     "route": [
+      "audit",
+      "gw.out",
+      "up:filesystem"
+     ],
+     "fade": true
+    }
+   ]
+  },
+  {
+   "caption": "The server's reply is scanned on its way back (injection, secrets) and recorded, then delivered unchanged.",
+   "inspect": {
+    "title": "result",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 7,
+     "result": {
+      "resultType": "complete",
+      "content": [
+       {
+        "type": "text",
+        "text": "# My project…"
+       }
+      ]
+     }
+    }
+   },
+   "actions": [
+    {
+     "do": "packet",
+     "id": "r",
+     "kind": "response",
+     "label": "result",
+     "route": [
+      "up:filesystem",
+      "gw.out",
+      "audit",
+      "detect"
+     ]
+    },
+    {
+     "do": "stage",
+     "stage": "detect",
+     "verdict": "allow"
+    },
+    {
+     "do": "move",
+     "id": "r",
+     "route": [
+      "detect",
+      "gw.in",
+      "client:claude-code"
+     ],
+     "fade": true
+    }
+   ]
+  }
+ ]
+}

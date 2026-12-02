@@ -1,0 +1,94 @@
+{
+ "title": "Audit hash chain",
+ "summary": "Each record stores the previous hash; tampering breaks the chain.",
+ "steps": [
+  {
+   "caption": "Every decision is written to the audit log. Each record stores the hash of the record before it, like links in a chain.",
+   "inspect": {
+    "title": "audit record",
+    "json": {
+     "seq": 3,
+     "method": "tools/call",
+     "target": "web__http_post",
+     "outcome": "blocked",
+     "rule_id": "behaviour.exfil_chain",
+     "prev_hash": "7c20…",
+     "hash": "e94b…"
+    }
+   },
+   "actions": [
+    {
+     "do": "ov",
+     "id": "c",
+     "type": "chain",
+     "data": {
+      "blocks": [
+       {
+        "t": "tools/list",
+        "o": "allowed",
+        "p": "0000…",
+        "h": "a1f3…"
+       },
+       {
+        "t": "read_file",
+        "o": "allowed",
+        "p": "a1f3…",
+        "h": "7c20…"
+       },
+       {
+        "t": "http_post",
+        "o": "blocked",
+        "o2": "allowed",
+        "p": "7c20…",
+        "h": "e94b…"
+       },
+       {
+        "t": "send_email",
+        "o": "allowed",
+        "p": "e94b…",
+        "h": "3d8a…"
+       }
+      ],
+      "verdict": "chain broken at #3: record was modified"
+     },
+     "pos": {
+      "left": "12%",
+      "top": "18%",
+      "maxWidth": "80%"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "c",
+     "step": "add"
+    }
+   ]
+  },
+  {
+   "caption": "Someone with database access edits record #3 to hide a blocked exfiltration attempt: 'blocked' becomes 'allowed'.",
+   "actions": [
+    {
+     "do": "ov-step",
+     "id": "c",
+     "step": "tamper",
+     "index": 2
+    }
+   ]
+  },
+  {
+   "caption": "Its hash no longer matches its contents, and every later link depends on it. `mcpshield audit verify` turns the chain red from that point on.",
+   "inspect": {
+    "title": "mcpshield audit verify",
+    "json": "✗ audit log TAMPERED at record #3: record was modified (hash mismatch)"
+   },
+   "actions": [
+    {
+     "do": "ov-step",
+     "id": "c",
+     "step": "redden",
+     "index": 2
+    }
+   ]
+  }
+ ]
+}
