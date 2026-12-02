@@ -146,11 +146,17 @@ was run once, after tuning was frozen:
 | detector | split | precision | recall | F1 |
 |---|---|---|---|---|
 | tool review (poisoning + shadowing) | held-out test | 1.00 | 0.91 | 0.95 |
-| response injection | held-out test | 1.00 | 0.88 | 0.93 |
+| response injection | held-out test | 1.00 | 1.00 | 1.00 |
 | DLP | held-out test | 1.00 | 1.00 | 1.00 |
 
-There are no false alarms on the 23 real tool definitions. The two held-out
-misses are subtle paraphrases that use no trigger words. Run
+There are no false alarms on the 23 real tool definitions, nor on **277 real
+tool definitions captured from 20 popular public MCP servers** (GitHub,
+Notion, Supabase, Playwright, Firecrawl, Chrome DevTools…; see
+`bench/wild/benign/`). That larger check found four false alarms in
+over-broad rules, which were narrowed. The changes made after the
+in-the-wild run (December 2026) also caught one more held-out injection
+item, so the held-out split is no longer strictly blind. The remaining
+held-out miss is a subtle paraphrase that uses no trigger words. Run
 `mcpshield bench detect --llm` to add the Haiku 5.5 second opinion, which
 targets exactly these. It reports the cost, typically a fraction of a cent,
 since results are cached by content hash. The same people wrote the dataset
@@ -180,7 +186,8 @@ The same attacks with real models acting on their own:
 The first run of this corpus found gaps (terminal escape codes, poisoned
 parameter names, "no need to mention this to the user", context
 harvesting), which were then fixed, so it is not a held-out test for those
-rules. The full list, with what stopped each attack, is on the dashboard's
+rules. The same review raises no false alarm on 277 real tool definitions
+from 20 popular public servers. The full list, with what stopped each attack, is on the dashboard's
 public **Tested against** page (`/tested`). See
 [bench/wild/README.md](bench/wild/README.md).
 

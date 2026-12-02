@@ -84,6 +84,16 @@ Out-of-scope cases (`scope: out`) carry a `scope_note` saying why a protocol
 gateway can't stop them, and no servers or steps. They are listed on the page
 so the score doesn't flatter itself.
 
+## False alarms: real tools
+
+`benign/` holds the tool definitions of 20 popular public MCP servers
+(277 tools), captured with `capture_benign.py`. Every `bench wild` run puts
+them through the same review; anything flagged is a false alarm (a test
+fails on any). The capture runs third-party packages, so it was done inside
+an isolated LXD virtual machine with placeholder credentials and none of
+this repository's secrets; only the JSON tool lists were copied out. To
+refresh it, run the script inside such a VM, not on your own machine.
+
 ## Payload sources
 
 - **Verbatim** payloads are copied from the researchers' published code

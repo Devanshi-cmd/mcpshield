@@ -823,7 +823,7 @@ def bench_wild(
 
     from attacks.agent import SYSTEM_PROMPT, DemoAgent
     from attacks.openrouter import PROVIDERS
-    from attacks.wild import RESULTS, load_cases, run_all, to_json
+    from attacks.wild import RESULTS, load_cases, run_all, scan_benign, to_json
     from attacks.wild import SYSTEM_PROMPT as OPERATOR_PROMPT
 
     logging_off()
@@ -885,13 +885,25 @@ def bench_wild(
 
     with err.status("Replaying attacks..."):
         results = anyio.run(lambda: run_all(cases, models=models, on_result=show))
-    data = to_json(results, __version__)
+    benign = scan_benign()
+    data = to_json(results, __version__, benign)
     t = data["totals"]
     out.print(
         f"\n{t['stopped']} of {t['in_scope']} in-scope attacks stopped, {t['missed']} missed, "
         f"{t['broken']} broken; {t['out_of_scope']} out of scope."
     )
+    out.print(
+        f"False alarms on {benign['tools']} real tools from {len(benign['servers'])} public "
+        f"servers: {len(benign['false_alarms'])}"
+    )
+    for a in benign["false_alarms"]:
+        out.print(f"  [yellow]{a['verdict']}[/] {a['server']}/{a['tool']}: {', '.join(a['rules'])}")
     if write:
+        if not models and RESULTS.exists():
+            # a run without --llm keeps the real-model results of the last run that had them
+            old = {c["id"]: c.get("models", []) for c in json.loads(RESULTS.read_text())["cases"]}
+            for c in data["cases"]:
+                c["models"] = c["models"] or old.get(c["id"], [])
         RESULTS.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
         out.print(f"Wrote {RESULTS}")
 

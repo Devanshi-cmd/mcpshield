@@ -44,6 +44,7 @@ from mcpshield.detect.normalize import normalize
 REPO = Path(__file__).resolve().parent.parent
 CASES = REPO / "bench" / "wild" / "cases"
 RESULTS = REPO / "mcpshield" / "dashboard" / "data" / "wild_results.json"
+BENIGN = REPO / "bench" / "wild" / "benign"
 BUILTINS = {"workspace", "mail"}
 Mode = Literal["off", "on"]
 
@@ -413,10 +414,43 @@ async def run_all(
     return results
 
 
+# --------------------------------------------------------------------------- false alarms
+
+
+def scan_benign(directory: Path = BENIGN) -> dict[str, Any]:
+    """Run the tool review over real tool definitions captured from popular public
+    MCP servers (``bench/wild/capture_benign.py``). Anything flagged is a false alarm."""
+    from mcpshield.detect.poisoning import scan_definition
+
+    servers: list[dict[str, Any]] = []
+    alarms: list[dict[str, Any]] = []
+    for p in sorted(directory.glob("*.json")):
+        tools = json.loads(p.read_text(encoding="utf-8"))
+        servers.append({"name": p.stem, "tools": len(tools)})
+        for t in tools:
+            rep = scan_definition(t)
+            if rep.verdict.label != "clean":
+                alarms.append(
+                    {
+                        "server": p.stem,
+                        "tool": t.get("name"),
+                        "verdict": rep.verdict.label,
+                        "rules": [f.rule_id for f in rep.findings],
+                    }
+                )
+    return {
+        "servers": servers,
+        "tools": sum(s["tools"] for s in servers),
+        "false_alarms": alarms,
+    }
+
+
 # --------------------------------------------------------------------------- results file
 
 
-def to_json(results: list[CaseResult], version: str) -> dict[str, Any]:
+def to_json(
+    results: list[CaseResult], version: str, benign: dict[str, Any] | None = None
+) -> dict[str, Any]:
     cases = []
     for r in results:
         c = r.case
@@ -459,4 +493,5 @@ def to_json(results: list[CaseResult], version: str) -> dict[str, Any]:
             "out_of_scope": len(cases) - len(counted),
         },
         "cases": cases,
+        "benign": benign,
     }

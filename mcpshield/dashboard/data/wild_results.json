@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-02T16:10:03Z",
+  "generated": "2026-12-02T16:34:34Z",
   "mcpshield_version": "0.1.0",
   "totals": {
     "cases": 24,
@@ -2388,5 +2388,91 @@
       "defense": "",
       "models": []
     }
-  ]
+  ],
+  "benign": {
+    "servers": [
+      {
+        "name": "aws-docs",
+        "tools": 5
+      },
+      {
+        "name": "brave-search",
+        "tools": 9
+      },
+      {
+        "name": "chrome-devtools",
+        "tools": 33
+      },
+      {
+        "name": "context7",
+        "tools": 2
+      },
+      {
+        "name": "desktop-commander",
+        "tools": 25
+      },
+      {
+        "name": "everything",
+        "tools": 13
+      },
+      {
+        "name": "fetch",
+        "tools": 1
+      },
+      {
+        "name": "filesystem",
+        "tools": 14
+      },
+      {
+        "name": "firecrawl",
+        "tools": 34
+      },
+      {
+        "name": "git",
+        "tools": 14
+      },
+      {
+        "name": "github",
+        "tools": 26
+      },
+      {
+        "name": "memory",
+        "tools": 9
+      },
+      {
+        "name": "notion",
+        "tools": 24
+      },
+      {
+        "name": "playwright",
+        "tools": 25
+      },
+      {
+        "name": "postgres",
+        "tools": 1
+      },
+      {
+        "name": "puppeteer",
+        "tools": 7
+      },
+      {
+        "name": "sequential-thinking",
+        "tools": 1
+      },
+      {
+        "name": "slack",
+        "tools": 8
+      },
+      {
+        "name": "supabase",
+        "tools": 23
+      },
+      {
+        "name": "time",
+        "tools": 3
+      }
+    ],
+    "tools": 277,
+    "false_alarms": []
+  }
 }

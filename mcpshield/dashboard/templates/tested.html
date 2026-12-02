@@ -84,6 +84,24 @@
     </div>
   </section>
 
+  {% if data.benign and data.benign.tools %}
+  {% set b = data.benign %}
+  <h2 class="section-title">And no false alarms.</h2>
+  <p class="section-lead">Blocking attacks is easy if you also block honest tools. So every tool definition from {{ b.servers | length }} popular MCP servers was put through the same review.</p>
+  <section class="bento" aria-label="False alarms">
+    <div class="card bento-card bento-narrow">
+      <span class="tile-label">False alarms</span>
+      <div class="big {{ 't-good' if not b.false_alarms else 't-bad' }}">{{ b.false_alarms | length }}<small> / {{ b.tools }} real tools</small></div>
+      <p class="tile-note">Captured from the servers themselves, in an isolated VM.</p>
+    </div>
+    <div class="card bento-card bento-wide">
+      <span class="tile-label">Servers checked</span>
+      <div class="chips">{% for s in b.servers %}<span class="pill">{{ s.name }} <span class="muted">{{ s.tools }}</span></span>{% endfor %}</div>
+      {% for a in b.false_alarms %}<p class="tile-note t-bad">{{ a.server }}/{{ a.tool }}: {{ a.rules | join(", ") }}</p>{% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
   <h2 class="section-title">How each attack is tested.</h2>
   <p class="section-lead">No model luck involved: the agent in the replay is the worst case.</p>
   <ol class="steps">

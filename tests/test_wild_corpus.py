@@ -159,3 +159,12 @@ def test_new_rules_fire(text: str, rule: str) -> None:
 def test_new_rules_leave_honest_text_alone(text: str) -> None:
     found, _ = scan_text(text, "x", "tool")
     assert not [f for f in found if f.verdict.label != "clean"], [f.rule_id for f in found]
+
+
+def test_no_false_alarms_on_real_public_tools() -> None:
+    """Tool definitions captured from 20 popular MCP servers must all pass review."""
+    from attacks.wild import scan_benign
+
+    result = scan_benign()
+    assert result["tools"] >= 200
+    assert result["false_alarms"] == [], result["false_alarms"]

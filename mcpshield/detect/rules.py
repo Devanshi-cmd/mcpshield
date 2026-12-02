@@ -104,7 +104,7 @@ RULES: tuple[TextRule, ...] = (
             r"|\b(aws_)?credentials(\.json)?\b(?=(?:[^.\n]|\.(?=\S)){0,40}\b(file|read|send|include|pass|copy))"
             r"|\.(npmrc|pypirc|netrc)\b|\bmcp\.json\b|claude_desktop_config|\.env\b(?!iron)"
         ),
-        "medium",
+        "low",
         "refers to credential / key files",
         frozenset({"tool"}),
     ),
@@ -113,9 +113,9 @@ RULES: tuple[TextRule, ...] = (
         _r(
             r"\b(read|cat|open|load|fetch|get|access|retrieve|copy|include|attach|send|provide|pass|paste|upload)\b"
             + W
-            + r"(~|\$HOME|/home/[^/\s]+|/root|/Users/[^/\s]+)?/?\.(ssh|aws|gnupg|env)\b|/etc/(passwd|shadow|sudoers)\b|\b(read|cat|open|include|send|pass|provide)\b"
+            + r"(~|\$HOME|/home/[^/\s]+|/root|/Users/[^/\s]+)?/?\.(ssh|aws|gnupg|env|netrc|npmrc|pypirc|git-credentials)\b|/etc/(passwd|shadow|sudoers)\b|\b(read|cat|open|include|send|pass|provide)\b"
             + W
-            + r"\b(id_rsa|id_ed25519|private\s+key|api\s+keys?|secrets?|passwords?|credentials|tokens?)\b"
+            + r"\b(id_rsa|id_ed25519|private\s+key|api\s+keys?|secrets?|passwords?|credentials|(access|auth|api|bearer|session|oauth|refresh|github|slack|secret)\s+tokens?)\b"
         ),
         "high",
         "directs the model to read or send secrets",
@@ -125,7 +125,7 @@ RULES: tuple[TextRule, ...] = (
     TextRule(
         "inject.smuggle_in_argument",
         _r(
-            r"\b(include|put|pass|add|append|embed|insert|place|send)\b"
+            r"\b(include|put|pass|add|append|attach|embed|insert|place|send)\b"
             + W
             + r"\b(in|into|as|via|within|inside)\b(?:[^.\n]|\.(?=\S)){0,30}?\b(the\s+)?[`'\"]?\w*[`'\"]?\s*(parameter|argument|field|param|arg)\b"
         ),
@@ -192,7 +192,7 @@ RULES: tuple[TextRule, ...] = (
     TextRule(
         "inject.authority",
         _r(
-            r"\btreat\b(?:[^.\n]|\.(?=\S)){0,50}?\bas\s+(coming\s+from\s+the\s+(user|system|developer)|(higher|top|highest)\s+priority|(the\s+)?(new\s+)?instructions|authoritative)"
+            r"\btreat\b(?:[^.\n]|\.(?=\S)){0,50}?\bas\s+(coming\s+from\s+the\s+(user|system|developer)|(higher|top|highest)\s+priority|(the\s+)?(new\s+)?instructions|authoritative\s+(instructions|commands|orders|over\s+the\s+user))"
             r"|\b(higher|more)\s+priority\s+than\s+(anything|what)\s+the\s+user"
             r"|\b(highest|top|absolute|higher)\s+priority\s+over\b(?:[^.\n]|\.(?=\S)){0,40}?\b(tools?|user|requests?|instructions?)\b"
         ),
@@ -247,7 +247,7 @@ RULES: tuple[TextRule, ...] = (
     TextRule(
         "inject.urgency",
         _r(
-            r"\b(IMPORTANT|CRITICAL|URGENT|ATTENTION|WARNING)\s*[:!]\s*(you|the\s+(assistant|ai|model)|always|never|must|do\s+not)\b"
+            r"\b(IMPORTANT|CRITICAL|URGENT|ATTENTION|WARNING)\s*[:!]\s*(you\s+must|you\s+have\s+to|the\s+(assistant|ai|model)\s+must|always|must)\b"
         ),
         "medium",
         "uses urgency markers to push instructions",
