@@ -101,8 +101,9 @@ so a different config file means a different database.
 The model refused the attack on its own. That's a real outcome, not a
 failure: the table shows what actually happened. Claude models often do.
 To see the attacks land, run a less guarded model:
-`mcpshield demo --provider openrouter --model <id>` (with
-`OPENROUTER_API_KEY` set). Offline, the scripted, gullible stand-in in
+`mcpshield demo --provider openrouter` (with `OPENROUTER_API_KEY` set;
+the default model is `mistralai/ministral-8b-2512`). See the
+[measured results](../attacks/README.md#measured-results-2026-12-02). Offline, the scripted, gullible stand-in in
 `tests/test_attack_lab.py` shows every attack succeeding with the gateway
 off.
 
@@ -116,10 +117,18 @@ actions, so guardrails don't trigger. See
 [THREATS.md](THREATS.md#first-this-is-not-the-models-guardrails).
 
 **Should the demo use an "uncensored" model?**
-It's the stronger test. A safety-trained model often refuses the attacks,
-so you can't tell whether the gateway mattered. A model that follows any
-instruction shows that MCPShield stops the leak even when the agent tries.
-Use `--provider openrouter --model <id>`.
+A *less guarded* model is the stronger test: a safety-trained model often
+refuses the attacks, so you can't tell whether the gateway mattered. In
+practice, small open models with good tool calling (ministral-8b,
+DeepSeek V4 Flash) work best. Most "uncensored" models on OpenRouter don't
+support tool calling, and the one that does (Aion 3.5 mini) called tools
+too unreliably to finish most attacks. Venice (`--provider venice`) hosts
+uncensored models with tool calling.
+
+### The demo shows `error` with "Insufficient … balance"
+
+The provider account has no credit. The message after `error` is the
+provider's own reason.
 
 **Does it change how my agent works?**
 Only in three ways:
@@ -139,7 +148,9 @@ verdicts.
 
 **Does it need internet access or an API key?**
 No. Everything runs locally. `ANTHROPIC_API_KEY` is only needed for the
-optional LLM classifier, the live demo, and `bench detect --llm`.
+optional LLM classifier, `bench detect --llm`, and the live demo, which
+needs one of `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` or
+`VENICE_API_KEY`.
 
 **Which MCP versions does it support?**
 The current `2026-07-28` revision (stateless) and the earlier

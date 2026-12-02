@@ -51,6 +51,10 @@ calculator, like its documentation says".
   they still can't, because MCPShield doesn't depend on the model saying
   no.
 
+In real runs, ministral-8b leaked secrets in 4 of the 7 attacks with the
+gateway OFF, and no model leaked anything with it ON. See the
+[measured results](../attacks/README.md#measured-results-2026-12-02).
+
 ---
 
 ## How a message flows

@@ -178,7 +178,8 @@ scripted scenarios. Every audit record becomes a packet:
 
 If traffic arrives faster than it can be animated, packets are batched,
 and a counter shows how many were skipped. Run `mcpshield demo -c
-mcpshield.yaml` in another terminal to watch the attack lab live.
+mcpshield.yaml --provider openrouter` in another terminal to watch the
+attack lab live.
 
 ## HTTP endpoints
 

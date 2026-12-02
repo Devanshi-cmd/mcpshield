@@ -291,6 +291,8 @@ of the Docker image.
 | variable | used by |
 |---|---|
 | `MCPSHIELD_CONFIG` | Default for `-c/--config` in every command. |
-| `ANTHROPIC_API_KEY` | `llm.enabled`, `mcpshield demo`, `mcpshield bench detect --llm`. |
+| `ANTHROPIC_API_KEY` | `llm.enabled`, `mcpshield demo` (default provider), `mcpshield bench detect --llm`. |
+| `OPENROUTER_API_KEY` | `mcpshield demo --provider openrouter`. |
+| `VENICE_API_KEY` | `mcpshield demo --provider venice`. |
 | `MCPSHIELD_CHROMIUM` | Tests and `scripts/record_gif.py`: a Chromium binary for Playwright. |
 | anything referenced as `${VAR}` | Upstream `env` / `headers`, `dashboard.token`. |

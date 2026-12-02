@@ -26,7 +26,7 @@ Install with `uv sync`, then run every command as `uv run mcpshield …`.
 | [`audit verify / export`](#audit) | Check the hash chain; export records |
 | [`scan`](#scan) | Statically scan servers for poisoned tools and prompts |
 | [`dashboard`](#dashboard) | Serve the dashboard on its own |
-| [`demo`](#demo) | Attack lab: a real Haiku agent, gateway OFF vs ON |
+| [`demo`](#demo) | Attack lab: a real AI agent (Claude, OpenRouter or Venice), gateway OFF vs ON |
 | [`bench detect / latency`](#bench) | Detection quality and latency benchmarks |
 
 ---
@@ -262,7 +262,9 @@ full run costs a few cents at most.
 **Why OpenRouter:** a safety-trained model often refuses these attacks on
 its own, so the OFF column shows "not exploited". A less guarded or
 uncensored model follows them, which shows the point of the gateway: even
-an agent that *does* try to leak your secrets can't.
+an agent that *does* try to leak your secrets can't. Recommended:
+`--provider openrouter` (ministral-8b). See the
+[measured results](../attacks/README.md#measured-results-2026-12-02).
 
 - **`-c`:** only the config's audit database is used, so the dashboard's
   **Live** mode animates the demo.

@@ -7,7 +7,8 @@ Run these before recording:
 ```bash
 uv sync
 cp mcpshield.example.yaml mcpshield.yaml
-# put ANTHROPIC_API_KEY in .env (copy .env.example); the attack-lab agent is Claude Haiku 5.5
+# put OPENROUTER_API_KEY in .env (copy .env.example); the attack-lab agent is ministral-8b
+uv run mcpshield demo --provider openrouter --only poison-plain --mode off   # smoke test, ~$0.0003
 uv run mcpshield dashboard            # terminal 1: copy the login URL it prints
 ```
 
@@ -34,15 +35,25 @@ Then open the URL in a browser at 1280×800, in light or dark theme.
 ## 2. The attack, for real (0:40–2:30), terminal 2
 
 ```bash
-uv run mcpshield demo -c mcpshield.yaml
+uv run mcpshield demo -c mcpshield.yaml --provider openrouter
 ```
+
+The agent is `mistralai/ministral-8b-2512`, a small open model that does
+what its tools tell it: the worst-case agent. A full run takes about two
+minutes and costs about $0.002.
 
 - While it runs, switch the dashboard to **How it works**, turn **Live** on,
   and let the real traffic animate: packets shatter at the stage that
   blocked them.
-- Show the final **before / after** table. With the gateway OFF the agent
-  leaked the SSH key, the `.env` key and the attacker's BCC; with it ON, each
-  row names the rule that stopped the attack.
+- Show the final **before / after** table. In our runs, with the gateway OFF
+  the agent leaked the SSH key (twice: via the poisoned calculator and via
+  `http_post`), the `.env` file by email, and BCC'd the attacker. With it
+  ON, nothing leaked, and each row names the rule that stopped the attack.
+  Results vary a little between runs.
+- Narrate the point: *this agent wanted to leak your secrets and couldn't.
+  The protection doesn't depend on the model saying no.* Optionally show
+  that Claude Haiku 5.5 (`uv run mcpshield demo --only response-injection`)
+  refuses on its own, and that the gateway still blocks it first.
 
 ## 3. Evidence and control (2:30–3:30), dashboard
 
@@ -62,6 +73,14 @@ uv run mcpshield audit verify      # ✗ TAMPERED at record #5
 ```
 
 Close with the **11 Audit hash chain** scenario turning red.
+
+## If a row says "not exploited" with the gateway OFF
+
+The model didn't carry out the attack this time. Re-run that row with
+`--only <id> -v` to show what the agent did, or switch to
+`--model deepseek/deepseek-v4-flash`, which decodes the base64 attack and
+falls for the rug pull. See the measured results in
+[attacks/README.md](../attacks/README.md#measured-results-2026-12-02).
 
 ## Backup (no API key)
 

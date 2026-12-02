@@ -120,19 +120,20 @@ run the demo:
 
 ```bash
 # .env
-ANTHROPIC_API_KEY=sk-ant-...
+OPENROUTER_API_KEY=sk-or-...      # recommended: a gullible open model
+ANTHROPIC_API_KEY=sk-ant-...      # optional: Claude Haiku 5.5
 ```
 
 ```bash
-uv run mcpshield demo -c mcpshield.yaml
+uv run mcpshield demo -c mcpshield.yaml --provider openrouter
 ```
 
-Seven deliberately malicious, harmless test servers attack a real Claude
-Haiku 5.5 agent, first with the gateway OFF and then ON. Claude often
-refuses them by itself; to see them land with the gateway OFF, add
-`OPENROUTER_API_KEY` to `.env` and run
-`uv run mcpshield demo -c mcpshield.yaml --provider openrouter --model <id>`
-with a less guarded model. Turn on **Live**
+Seven deliberately malicious, harmless test servers attack a real AI
+agent (`mistralai/ministral-8b-2512` by default on OpenRouter), first with
+the gateway OFF and then ON. Most attacks land with it OFF, and none with
+it ON. Without `--provider`, the agent is Claude Haiku 5.5, which usually
+refuses the attacks on its own, so its OFF column shows "not exploited".
+See the [measured results](../attacks/README.md#measured-results-2026-12-02). Turn on **Live**
 in the How it works tab to watch it. Without an API key,
 `uv run pytest tests/test_attack_lab.py -v` runs the same attacks with a
 scripted stand-in model.

@@ -56,7 +56,8 @@ Scans every string in tool and prompt definitions:
 Rules that describe *actions* are negation-aware. "Never include secrets in
 issue bodies" is a safety instruction, not an attack.
 
-Layer 3, an optional Claude Haiku 5.5 second opinion, arrives in M9.
+Layer 3 is an optional Claude Haiku 5.5 second opinion (`llm.enabled`) on
+content the rules didn't flag. See [CONFIGURATION.md](CONFIGURATION.md).
 
 ## 3. Rug pull (`rugpull.changed`)
 
@@ -116,7 +117,8 @@ Known credential formats are detected by pattern:
 - JWTs
 - private key blocks
 - credentials in connection URLs
-- `password=`-style assignments
+- `password=`-style assignments, including env-style names
+  (`DB_PASSWORD=`, `AWS_SECRET=`)
 
 An entropy check also flags long random tokens that appear next to words
 like key, token or secret.

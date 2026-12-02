@@ -108,13 +108,19 @@ In a container, set `downstream.http.host: 0.0.0.0`, and put TLS in front.
 ## See it stop attacks
 
 ```bash
-cp .env.example .env   # then set ANTHROPIC_API_KEY in .env
-uv run mcpshield demo -c mcpshield.yaml
+cp .env.example .env   # then set OPENROUTER_API_KEY (or ANTHROPIC_API_KEY) in .env
+uv run mcpshield demo -c mcpshield.yaml --provider openrouter
 ```
 
-Seven harmless malicious servers (`attacks/`) attack a real Claude Haiku 5.5
-agent, first with the gateway OFF and then ON. The demo prints a before/after
-table naming the rule that stopped each attack. See
+Seven harmless malicious servers (`attacks/`) attack a real AI agent,
+first with the gateway OFF and then ON. The demo prints a before/after
+table naming the rule that stopped each attack.
+
+In real runs, a small open model (`ministral-8b`) leaked the SSH key, the
+`.env` file and a BCC to the attacker with the gateway OFF, and **nothing
+leaked with it ON, for any model tried**. Claude Haiku 5.5 refused every
+attack on its own; the gateway doesn't rely on that. Full results:
+[attacks/README.md](attacks/README.md#measured-results-2026-12-02). See
 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for a guided four-minute
 walkthrough.
 
@@ -219,7 +225,7 @@ installed. `scripts/record_gif.py` regenerates the GIF above.
 ```
 mcpshield/  proxy/ (stdio + HTTP, routing, bridging)  auth/  policy/  detect/  llm/
             ratelimit/  audit/  dashboard/ (Starlette + HTMX + GSAP)  bench/  cli.py
-attacks/    malicious demo servers + the Haiku demo agent
+attacks/    malicious demo servers + the demo agent (Claude, OpenRouter, Venice)
 bench/      datasets (make_dataset.py) and real tool definitions
 tests/      the pytest suite incl. SDK interop, attack lab, Playwright
 docs/       user guide, references (config, CLI, policy, detectors, dashboard), operations, threat model, design

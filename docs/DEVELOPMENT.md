@@ -48,7 +48,8 @@ mcpshield/
   audit/log.py        Hash-chained SQLite audit log
   dashboard/          Starlette app, Jinja2 templates, static JS/CSS, scenarios, vendored libs
   bench/              Detection and latency benchmarks
-attacks/              Attack lab: malicious demo servers, the Haiku demo agent, scenarios
+attacks/              Attack lab: malicious servers, the demo agent, scenarios,
+                      openrouter.py (OpenRouter / Venice adapter for the agent)
 bench/                Datasets (make_dataset.py generates them; data/real/ = real tool defs)
 policies/             default.yaml and its tests
 tests/                pytest suite (see below)
@@ -92,6 +93,7 @@ scripts/record_gif.py Regenerates docs/media/how-it-works.gif
 | `test_detectors.py`, `test_pipeline_detect.py` | Each detector, and the pipeline actions |
 | `test_audit_ratelimit.py` | Hash chain, tampering, rate limits, **no secrets in logs or databases** |
 | `test_attack_lab.py` | Every attack: succeeds with the gateway OFF, blocked ON |
+| `test_openrouter.py` | The OpenRouter / Venice adapter (mock HTTP): tool-call translation, cost, errors |
 | `test_dashboard.py` | Access control (token, Host check, cross-origin writes), pages, approvals |
 | `test_how_playwright.py` | Every How-it-works scenario plays without console errors (animated + reduced motion) |
 | `test_oauth.py` | JWT validation, audience, scopes, metadata |
@@ -160,6 +162,8 @@ which keeps it smooth and scrubbable.
 2. Add a scenario to `attacks/scenarios.py`: a prompt, the success
    marker, and the rules expected to catch it.
 3. Add the scripted agent behaviour to `test_attack_lab.py`.
+4. Try it on a real agent: `mcpshield demo --provider openrouter --only <id> -v`,
+   and update the measured results in `attacks/README.md`.
 
 ## Conventions
 
