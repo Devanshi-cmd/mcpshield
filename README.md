@@ -47,7 +47,7 @@ flowchart LR
 | **Threat detection** | Tool poisoning, catching hidden Unicode, tag smuggling, base64 and homoglyphs. Rug pulls, caught by SHA-256 pins plus quarantine with a diff. Shadowing across servers. Response injection. DLP on arguments and results. Exfiltration chains. Plus an optional Claude Haiku 5.5 second opinion. |
 | **Rate limits** | Token buckets per client, per upstream and per tool, with retry hints. |
 | **Audit** | Every decision, hash-chained in SQLite. `mcpshield audit verify` detects edited or deleted records. |
-| **Dashboard** | Live feed, approval queue (one click, side-by-side diffs), detections with highlighted evidence, upstream health, usage graphs, and an animated **How it works** tab covering the 7 threats (each shown without, then with, MCPShield) in 11 scenarios, plus a live mode. |
+| **Dashboard** | Live feed, approval queue (one click, side-by-side diffs), detections with highlighted evidence, upstream health, usage graphs, and an animated **How it works** tab covering the 7 threats (each shown without, then with, MCPShield) in 11 scenarios, plus a live mode. A public **Tested against** page, and a read-only **showcase mode** with a landing page for demos. |
 
 ## Quick start
 

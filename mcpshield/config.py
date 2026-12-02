@@ -377,6 +377,30 @@ class DashboardConfig(_Strict):
     #: random token at each start, printed in the log as a login URL. May be
     #: written as ``${VAR}`` so the secret stays out of the YAML file.
     token: SecretStr | None = None
+    #: Showcase mode: anyone may *view* the dashboard (read-only: deciding an
+    #: approval still needs the token). Only turn this on for a dashboard whose
+    #: audit log and state hold demo data, never real traffic.
+    public: bool = False
+    #: The address people use when the dashboard is behind a reverse proxy, e.g.
+    #: ``https://mcpshield.example.com``. Its host is accepted (alongside
+    #: loopback) and its origin is the one allowed to post approvals.
+    public_url: str | None = None
+
+    @field_validator("public_url")
+    @classmethod
+    def _check_public_url(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(v)
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or parts.path not in ("", "/")
+        ):
+            raise ValueError("dashboard.public_url must look like https://host[:port]")
+        return f"{parts.scheme}://{parts.netloc}"
 
     @field_validator("token", mode="before")
     @classmethod

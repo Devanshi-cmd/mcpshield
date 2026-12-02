@@ -1,7 +1,7 @@
-<table class="feed">
-  <thead><tr><th>time</th><th>client</th><th>method</th><th>target</th><th>outcome</th><th>rule</th><th class="num">ms</th></tr></thead>
+<div class="table-wrap"><table class="feed">
+  <thead><tr><th>Time</th><th>Client</th><th>Method</th><th>Target</th><th>Outcome</th><th>Rule</th><th class="num">ms</th></tr></thead>
   <tbody id="feed-body" data-last="{{ rows[0].seq if rows else 0 }}">
     {% include "_feed_rows.html" %}
   </tbody>
-</table>
+</table></div>
 {% if not rows %}<p class="empty">No traffic yet. Connect a client, or run <code>mcpshield demo -c mcpshield.yaml</code>.</p>{% endif %}

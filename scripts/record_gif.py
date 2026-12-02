@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import glob
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,8 @@ def main() -> None:
     n = 0
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=exe)
-        page = b.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=1)
+        # bypass_csp: Playwright evaluates strings in the page; the dashboard's CSP forbids eval
+        page = b.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=1, bypass_csp=True)
         page.goto("http://127.0.0.1:18797/how?token=rec")
         page.wait_for_function("Number(document.getElementById('how').dataset.loaded) > 0")
         box = page.locator(".how-stage").bounding_box()
@@ -65,6 +67,7 @@ def main() -> None:
     palette = tmp / "palette.png"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", str(frames / "%05d.png"), "-vf", "scale=900:-1:flags=lanczos,palettegen=max_colors=128", str(palette)], check=True)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", str(frames / "%05d.png"), "-i", str(palette), "-lavfi", "scale=900:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4", str(OUT)], check=True)
+    shutil.rmtree(tmp, ignore_errors=True)  # the frames
     print(f"wrote {OUT} ({OUT.stat().st_size // 1024} KiB, {n} frames)")
 
 

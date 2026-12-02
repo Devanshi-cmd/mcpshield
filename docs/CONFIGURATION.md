@@ -279,6 +279,8 @@ can only *add* findings. If the API fails, the rules' verdict stands.
 | `host` | `127.0.0.1` | On loopback, requests with a non-loopback `Host` header are refused (DNS rebinding). |
 | `port` | `8766` | |
 | `token` | random per start | The access token. If unset, a new one is generated at each start and printed in the log as a login URL (`http://127.0.0.1:8766/?token=…`). Set it, preferably as `${MCPSHIELD_DASHBOARD_TOKEN}`, to keep it stable. A configured token is never printed: open `/?token=<your token>` yourself. |
+| `public` | `false` | **Showcase mode.** Anyone may *view* the dashboard (the landing page, every tab, How it works), read-only: approving or denying still needs the token. Only for a dashboard whose audit log and state hold demo data, e.g. filled by `mcpshield bench wild --record DIR`. See [DASHBOARD.md](DASHBOARD.md#showcase-mode). |
+| `public_url` | none | The address people use behind a reverse proxy, e.g. `https://mcpshield.example.com`. Its host is accepted alongside loopback, its origin may post approvals, and the login cookie is marked `Secure` when it is https. |
 
 ## Environment variables
 

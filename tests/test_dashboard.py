@@ -209,3 +209,70 @@ def test_locked_page_points_to_the_public_page(state: DashboardState) -> None:
     r = client(state, login=False).get("/")
     assert r.status_code == 401
     assert 'href="/tested"' in r.text
+
+
+# --------------------------------------------------------------------------- showcase mode
+
+
+def _showcase(state: DashboardState, **dash: object) -> DashboardState:
+    cfg = state.config.model_copy(
+        update={"dashboard": state.config.dashboard.model_copy(update=dash)}
+    )
+    return DashboardState(config=cfg, audit=state.audit, store=state.store, token=TOKEN)
+
+
+def test_private_by_default(state: DashboardState) -> None:
+    c = client(state, login=False)
+    for path in ("/", "/?tab=live", "/about", "/how", "/fragments/feed", "/api/audit"):
+        assert c.get(path).status_code == 401, path
+
+
+def test_visitors_can_look_but_not_touch(state: DashboardState) -> None:
+    aid = state.store.create_approval(
+        identity="alice", method="tools/call", upstream="fs", target="fs__write",
+        rule_id="needs-approval", reason="r", arguments={"path": "/x"}, timeout_s=60,
+    )  # fmt: skip
+    c = client(_showcase(state, public=True), login=False)
+    home = c.get("/")
+    assert home.status_code == 200 and "Your agent trusts its tools" in home.text
+    live = c.get("/?tab=live")
+    assert live.status_code == 200 and "read-only demo" in live.text.lower()
+    assert c.get("/how").status_code == 200
+    assert "evil__add" in c.get("/fragments/feed").text
+    frag = c.get("/fragments/approvals").text
+    assert "disabled" in frag and "hx-post" not in frag
+    # deciding is still the operator's
+    r = c.post(f"/approvals/{aid}/approve", headers={"origin": "http://127.0.0.1:8766"})
+    assert r.status_code == 401
+    assert state.store.get_approval(aid).status == "pending"  # type: ignore[union-attr]
+
+
+def test_operator_still_decides_in_showcase_mode(state: DashboardState) -> None:
+    c = client(_showcase(state, public=True))
+    assert "Your agent trusts" not in c.get("/").text  # the operator lands on the dashboard
+    frag = c.get("/fragments/approvals").text
+    assert "Read-only demo" not in frag
+
+
+def test_public_url_host_and_origin(state: DashboardState) -> None:
+    s = _showcase(state, public_url="https://shield.example.com")
+    c = TestClient(create_app(s), base_url="https://shield.example.com")
+    r = c.get(f"/?token={TOKEN}", follow_redirects=False)
+    assert r.status_code == 303
+    assert "secure" in r.headers["set-cookie"].lower()
+    c.cookies.set("mcpshield_dashboard", TOKEN)
+    assert c.get("/?tab=live").status_code == 200
+    ok = c.post("/approvals/nope/approve", headers={"origin": "https://shield.example.com"})
+    assert ok.status_code != 403
+    bad = c.post("/approvals/nope/approve", headers={"origin": "https://evil.example"})
+    assert bad.status_code == 403
+    # other names are still refused on a loopback bind
+    assert c.get("/", headers={"host": "evil.example"}).status_code == 403
+
+
+def test_security_headers(state: DashboardState) -> None:
+    r = client(state).get("/")
+    csp = r.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp
+    assert r.headers["x-frame-options"] == "DENY"
+    assert r.headers["x-content-type-options"] == "nosniff"

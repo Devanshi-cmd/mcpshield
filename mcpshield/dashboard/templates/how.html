@@ -7,7 +7,13 @@
 <script src="/static/vendor/MotionPathPlugin.min.js" defer></script>
 <script src="/static/js/how.js" defer></script>
 {% endblock %}
+{% block description %}An animated, step-by-step look at how MCPShield stops tool poisoning, rug pulls, prompt injection and data theft between AI agents and their MCP tools.{% endblock %}
 {% block main %}
+<section class="how-page-hero">
+  <p class="eyebrow">How it works</p>
+  <h1>Watch an attack, then watch it fail.</h1>
+  <p>Each threat plays twice: first without MCPShield, so you see the model get tricked, then through it, so you see which stage stops it.</p>
+</section>
 <div class="how" id="how" data-state="idle">
   <aside class="how-side" aria-label="Scenarios">
     <h2>How MCPShield works</h2>

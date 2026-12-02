@@ -60,7 +60,11 @@ def test_all_scenarios_play_without_errors(server, reduced: bool) -> None:  # ty
             browser = p.chromium.launch(executable_path=_browser_path())
         except Exception as e:  # pragma: no cover - no browser available
             pytest.skip(f"no Chromium available: {e}")
-        ctx = browser.new_context(reduced_motion="reduce" if reduced else "no-preference")
+        # Playwright's wait_for_function evaluates strings in the page, which the
+        # dashboard's CSP (no eval) forbids; real pages never need eval.
+        ctx = browser.new_context(
+            reduced_motion="reduce" if reduced else "no-preference", bypass_csp=True
+        )
         page = ctx.new_page()
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)

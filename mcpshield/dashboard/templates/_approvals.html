@@ -31,10 +31,18 @@
     {% endfor %}
     </ul>
   {% endif %}
+  {% if visitor %}
+  <div class="actions">
+    <button class="btn ok" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> Approve</button>
+    <button class="btn bad" type="button" disabled><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg> Deny</button>
+    <p class="signin-hint">Read-only demo: deciding needs the operator's token.</p>
+  </div>
+  {% else %}
   <form class="actions" hx-target="#approvals" hx-swap="innerHTML">
-    <input name="note" placeholder="note (optional)" aria-label="note">
+    <input name="note" placeholder="Add a note (optional)" aria-label="Note">
     <button class="btn ok" hx-post="/approvals/{{ a.id }}/approve"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg> Approve</button>
     <button class="btn bad" hx-post="/approvals/{{ a.id }}/deny"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg> Deny</button>
   </form>
+  {% endif %}
 </article>
 {% endfor %}

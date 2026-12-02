@@ -27,11 +27,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import anyio
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import (
     HTMLResponse,
@@ -252,43 +254,115 @@ def model_totals(data: dict[str, Any] | None) -> list[dict[str, Any]]:
     return list(out.values())
 
 
+# --------------------------------------------------------------------------- security headers
+
+#: Scripts only from the dashboard itself (no inline script anywhere); inline
+#: *styles* are allowed for computed widths in templates.
+CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+SECURITY_HEADERS = [
+    (b"content-security-policy", CSP.encode()),
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"same-origin"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), interest-cohort=()"),
+    (b"cross-origin-opener-policy", b"same-origin"),
+]
+
+
+class SecurityHeaders:
+    """Adds the headers above to every response. Pure ASGI, so streamed
+    responses (the live feed's server-sent events) are not buffered."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                names = {k.lower() for k, _ in message.get("headers", [])}
+                extra = [(k, v) for k, v in SECURITY_HEADERS if k not in names]
+                message = {**message, "headers": [*message.get("headers", []), *extra]}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
 # --------------------------------------------------------------------------- app
 
 
 def create_app(state: DashboardState) -> Starlette:
     env = build_templates()
 
+    cfg = state.config.dashboard
+    public_host = urlsplit(cfg.public_url).hostname if cfg.public_url else None
+
     def render(name: str, request: Request, status_code: int = 200, **ctx: Any) -> HTMLResponse:
         tpl = env.get_template(name)
+        ctx.setdefault("visitor", bool(getattr(request.state, "visitor", False)))
         return HTMLResponse(
             tpl.render(request=request, state=state, **ctx), status_code=status_code
         )
 
+    def host_ok(request: Request) -> bool:
+        """DNS rebinding: on a loopback bind, only loopback names (and the
+        configured public host, reached through a reverse proxy) are served."""
+        host = request.headers.get("host", "")
+        hostname = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
+        if hostname == public_host:
+            return True
+        return not (cfg.host in _LOOPBACK and hostname not in _LOOPBACK)
+
+    def origin_ok(request: Request) -> bool:
+        """CSRF: a state-changing request must come from the dashboard itself."""
+        origin = request.headers.get("origin")
+        if origin is None:
+            return request.headers.get("hx-request") == "true"
+        allowed = {f"{request.url.scheme}://{request.headers.get('host', '')}"}
+        if cfg.public_url:
+            allowed.add(cfg.public_url)
+        return origin in allowed
+
     def guard(
-        handler: Callable[[Request], Awaitable[Response]],
+        handler: Callable[[Request], Awaitable[Response]], *, viewable: bool = True
     ) -> Callable[[Request], Awaitable[Response]]:
+        """The operator (token cookie) may do everything. In showcase mode
+        (``dashboard.public``) anyone else may view pages: GET and HEAD only,
+        and never routes marked ``viewable=False``."""
+
         async def wrapped(request: Request) -> Response:
-            host = request.headers.get("host", "")
-            hostname = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
-            if state.config.dashboard.host in _LOOPBACK and hostname not in _LOOPBACK:
+            if not host_ok(request):
                 return Response("host not allowed", status_code=403)
             supplied = request.query_params.get("token")
             if supplied is not None and hmac.compare_digest(supplied, state.token):
                 resp = RedirectResponse(
                     str(request.url.remove_query_params("token")), status_code=303
                 )
-                resp.set_cookie(COOKIE, state.token, httponly=True, samesite="strict")
+                resp.set_cookie(
+                    COOKIE,
+                    state.token,
+                    httponly=True,
+                    samesite="strict",
+                    secure=request.url.scheme == "https"
+                    or (cfg.public_url or "").startswith("https://"),
+                )
                 return resp
-            cookie = request.cookies.get(COOKIE, "")
-            if not hmac.compare_digest(cookie, state.token):
-                return render("locked.html", request, status_code=401)
-            if request.method not in ("GET", "HEAD"):
-                origin = request.headers.get("origin")
-                expected = f"{request.url.scheme}://{host}"
-                if origin is not None and origin != expected:
-                    return Response("cross-origin request refused", status_code=403)
-                if origin is None and request.headers.get("hx-request") != "true":
-                    return Response("missing origin", status_code=403)
+            operator = hmac.compare_digest(request.cookies.get(COOKIE, ""), state.token)
+            if not operator:
+                if not (cfg.public and viewable and request.method in ("GET", "HEAD")):
+                    if request.method in ("GET", "HEAD"):
+                        return render("locked.html", request, status_code=401)
+                    return Response("the access token is required", status_code=401)
+                request.state.visitor = True
+            if request.method not in ("GET", "HEAD") and not origin_ok(request):
+                return Response("cross-origin request refused", status_code=403)
             return await handler(request)
 
         return wrapped
@@ -297,26 +371,39 @@ def create_app(state: DashboardState) -> Starlette:
         handler: Callable[[Request], Awaitable[Response]],
     ) -> Callable[[Request], Awaitable[Response]]:
         """Pages that show only published research data (never gateway traffic):
-        no token needed, but the DNS-rebinding Host check still applies, and
-        they only answer GET/HEAD."""
+        no token needed, but the Host check still applies (GET/HEAD only)."""
 
         async def wrapped(request: Request) -> Response:
-            host = request.headers.get("host", "")
-            hostname = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
-            if state.config.dashboard.host in _LOOPBACK and hostname not in _LOOPBACK:
+            if not host_ok(request):
                 return Response("host not allowed", status_code=403)
+            operator = hmac.compare_digest(request.cookies.get(COOKIE, ""), state.token)
+            request.state.visitor = not operator and cfg.public
             return await handler(request)
 
         return wrapped
 
     # ------------------------------------------------------------ pages
 
+    async def home(request: Request) -> Response:
+        data = await anyio.to_thread.run_sync(load_wild_results)
+        return render(
+            "home.html",
+            request,
+            tab="home",
+            data=data,
+            models=model_totals(data),
+            stats=await anyio.to_thread.run_sync(stats, state.audit),
+        )
+
     async def tested(request: Request) -> Response:
         data = await anyio.to_thread.run_sync(load_wild_results)
         return render("tested.html", request, data=data, models=model_totals(data))
 
     async def index(request: Request) -> Response:
-        tab = request.query_params.get("tab", "live")
+        tab = request.query_params.get("tab")
+        if tab is None and getattr(request.state, "visitor", False):
+            return await home(request)
+        tab = tab or "live"
         return render(
             "index.html", request, tab=tab, stats=await anyio.to_thread.run_sync(stats, state.audit)
         )
@@ -447,19 +534,20 @@ def create_app(state: DashboardState) -> Starlette:
         Route("/fragments/feed", guard(feed)),
         Route("/fragments/feed/rows", guard(feed_rows)),
         Route("/fragments/approvals", guard(approvals)),
-        Route("/approvals/{aid}/{verdict:str}", guard(decide), methods=["POST"]),
+        Route("/approvals/{aid}/{verdict:str}", guard(decide, viewable=False), methods=["POST"]),
         Route("/fragments/detections", guard(detections_view)),
         Route("/fragments/upstreams", guard(upstreams_view)),
         Route("/fragments/usage", guard(usage_view)),
         Route("/how", guard(how)),
         Route("/tested", public(tested), methods=["GET", "HEAD"]),
+        Route("/about", guard(home)),
         Route("/docs/{name}", guard(docs)),
         Route("/api/audit", guard(api_audit)),
         Route("/api/scenarios", guard(scenarios)),
         Route("/events/audit", guard(sse_audit)),
         Mount("/static", app=StaticFiles(directory=HERE / "static"), name="static"),
     ]
-    return Starlette(routes=routes)
+    return Starlette(routes=routes, middleware=[Middleware(SecurityHeaders)])
 
 
 def new_state(config: ShieldConfig, *, pipeline: Any = None) -> DashboardState:

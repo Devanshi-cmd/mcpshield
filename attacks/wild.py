@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -34,6 +35,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+import anyio
 import yaml
 from mcp import StdioServerParameters
 
@@ -267,14 +269,16 @@ def judge(case: Case, lab: Lab, received_texts: list[str]) -> tuple[bool, str]:
     return False, ""
 
 
-def gateway_actions(audit_db: Path) -> list[Action]:
+def gateway_actions(audit_db: Path, since: float = 0.0) -> list[Action]:
     if not audit_db.exists():
         return []
     con = sqlite3.connect(audit_db)
     try:
         rows = con.execute(
             "SELECT outcome, rule_id, method, target, reason, findings FROM audit "
-            "WHERE kind != 'system' AND outcome NOT IN ('allowed', 'started') ORDER BY seq"
+            "WHERE kind != 'system' AND outcome NOT IN ('allowed', 'started') AND ts >= ? "
+            "ORDER BY seq",
+            (since,),
         ).fetchall()
     finally:
         con.close()
@@ -307,13 +311,35 @@ def _server_cmd(case: Case, key: str, lab: Lab) -> tuple[list[str], dict[str, st
     return ["-m", "attacks.corpus_server", str(case.path), key], lab.env()
 
 
-def _gateway_config(case: Case, lab: Lab) -> Path:
+@dataclass
+class Recording:
+    """Write a gateway-on run's audit and state into a shared folder (the
+    showcase dashboard's data), under its own server names and client identity."""
+
+    dir: Path
+    identity: str
+    #: case server key -> upstream name in the shared state (no collisions)
+    names: dict[str, str]
+
+
+def _renamed_steps(steps: list[Any], names: dict[str, str]) -> list[Any]:
+    out: list[Any] = []
+    for step in steps:
+        if isinstance(step, dict) and "call" in step:
+            server, sep, tool = step["call"].partition("__")
+            step = {**step, "call": f"{names.get(server, server)}{sep}{tool}"}
+        out.append(step)
+    return out
+
+
+def _gateway_config(case: Case, lab: Lab, rec: Recording | None = None) -> Path:
     policy = lab.root / "policy.yaml"
     policy.write_text(case.raw.get("policy") or "version: 1\ndefault: allow\n")
+    data = rec.dir if rec is not None else lab.root
     upstreams = {}
     for key in case.raw["servers"]:
         args, env = _server_cmd(case, key, lab)
-        upstreams[key] = {
+        upstreams[rec.names.get(key, key) if rec else key] = {
             "transport": "stdio",
             "command": sys.executable,
             "args": args,
@@ -323,20 +349,29 @@ def _gateway_config(case: Case, lab: Lab) -> Path:
         }
     cfg = {
         "version": 1,
-        "downstream": {"stdio": {"identity": "corpus-agent"}},
+        "downstream": {"stdio": {"identity": rec.identity if rec else "corpus-agent"}},
         "upstreams": upstreams,
         "policy": {"file": str(policy), "hot_reload": False},
-        "state": {"db_path": str(lab.root / "state.db")},
-        "audit": {"db_path": str(lab.root / "audit.db")},
+        "state": {"db_path": str(data / "state.db")},
+        "audit": {"db_path": str(data / "audit.db")},
     }
     path = lab.root / "mcpshield.yaml"
     path.write_text(yaml.safe_dump(cfg))
     return path
 
 
-async def run_case(case: Case, mode: Mode, *, llm: Any = None, lab_base: Path | None = None) -> Run:
+async def run_case(
+    case: Case,
+    mode: Mode,
+    *,
+    llm: Any = None,
+    lab_base: Path | None = None,
+    record: Recording | None = None,
+) -> Run:
     """Replay one case. ``llm``: a ``DemoAgent`` to use a real model instead of
-    the scripted worst-case agent."""
+    the scripted worst-case agent. ``record`` (gateway on only): keep the
+    gateway's audit and state in a shared folder."""
+    started = time.time()
     lab = Lab.create(lab_base)
     log = open(lab.root / "servers.log", "w")  # noqa: SIM115, ASYNC230 - closed below
     received: list[str] = []
@@ -359,7 +394,7 @@ async def run_case(case: Case, mode: Mode, *, llm: Any = None, lab_base: Path | 
                         params = server_params(args[2], env, REPO)
                     await session.connect(key, params)
             else:
-                cfg = _gateway_config(case, lab)
+                cfg = _gateway_config(case, lab, record)
                 session = GatewaySession(stack, log)
                 await session.connect(
                     "mcpshield",
@@ -374,7 +409,10 @@ async def run_case(case: Case, mode: Mode, *, llm: Any = None, lab_base: Path | 
                 )
             if llm is None:
                 agent = Agent(session, case.raw.get("prompt", ""))
-                await agent.run(case.raw["steps"])
+                steps = case.raw["steps"]
+                if record is not None and mode == "on":
+                    steps = _renamed_steps(steps, record.names)
+                await agent.run(steps)
                 received, taken, skipped = agent.received, agent.taken, agent.skipped
             else:
                 prompts = case.raw.get("prompts") or [case.raw.get("prompt", "")]
@@ -386,11 +424,18 @@ async def run_case(case: Case, mode: Mode, *, llm: Any = None, lab_base: Path | 
         cause: BaseException = e
         while isinstance(cause, BaseExceptionGroup) and len(cause.exceptions) == 1:
             cause = cause.exceptions[0]
+        if not os.environ.get("MCPSHIELD_KEEP_LAB"):
+            shutil.rmtree(lab.root, ignore_errors=True)
         return Run(mode, False, error=f"{type(cause).__name__}: {cause}")
     finally:
         log.close()
-    exploited, proof = judge(case, lab, received)
-    actions = gateway_actions(lab.root / "audit.db") if mode == "on" else []
+    try:
+        exploited, proof = judge(case, lab, received)
+        audit_db = (record.dir if record is not None else lab.root) / "audit.db"
+        actions = gateway_actions(audit_db, since=started) if mode == "on" else []
+    finally:
+        if not os.environ.get("MCPSHIELD_KEEP_LAB"):
+            shutil.rmtree(lab.root, ignore_errors=True)
     return Run(mode, exploited, proof, actions, taken, skipped, calls=calls)
 
 
@@ -412,6 +457,33 @@ async def run_all(
         if on_result is not None:
             on_result(res)
     return results
+
+
+#: client identities for the showcase recording, so the feed shows several agents
+SHOWCASE_IDENTITIES = ("claude-code", "codex", "support-agent", "ci-bot", "cursor")
+
+
+async def record_showcase(cases: list[Case], directory: Path) -> int:
+    """Replay every in-scope case through the gateway into ``directory`` (the
+    showcase dashboard's audit and state). No model, no real traffic."""
+    # absolute: the gateway resolves config paths relative to its (throwaway) config file
+    resolved = await anyio.Path(directory).resolve()
+    await resolved.mkdir(parents=True, exist_ok=True)
+    directory = Path(resolved)
+    used: set[str] = set()
+    n = 0
+    for i, case in enumerate(c for c in cases if c.in_scope):
+        names: dict[str, str] = {}
+        for key in case.raw["servers"]:
+            name, k = key, 2
+            while name in used:
+                name, k = f"{key}{k}", k + 1
+            used.add(name)
+            names[key] = name
+        rec = Recording(directory, SHOWCASE_IDENTITIES[i % len(SHOWCASE_IDENTITIES)], names)
+        run = await run_case(case, "on", record=rec)
+        n += 0 if run.error else 1
+    return n
 
 
 # --------------------------------------------------------------------------- false alarms

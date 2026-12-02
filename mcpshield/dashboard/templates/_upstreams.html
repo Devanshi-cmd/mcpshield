@@ -1,5 +1,5 @@
-<table class="feed">
-  <thead><tr><th>upstream</th><th>client</th><th>status</th><th>transport</th><th>era</th><th class="num">tools</th><th class="num">in flight</th><th class="num">failures</th><th>last error</th><th>updated</th></tr></thead>
+<div class="table-wrap"><table class="feed">
+  <thead><tr><th>Upstream</th><th>Client</th><th>Status</th><th>Transport</th><th>Era</th><th class="num">Tools</th><th class="num">In flight</th><th class="num">Failures</th><th>Last error</th><th>Updated</th></tr></thead>
   <tbody>
   {% for h in health %}
     <tr>
@@ -13,10 +13,11 @@
     <tr><td colspan="10" class="empty">No connections yet. Upstreams connect when a client first uses them.{% if upstreams %} Configured: {{ upstreams|join(", ") }}.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>
 <h3>Tool pins</h3>
-<table class="feed">
-  <thead><tr><th>tool</th><th>status</th><th>sha256</th><th>reason</th></tr></thead>
+<p class="section-note">The fingerprint of each approved definition. A tool whose definition changes is quarantined until someone approves the new one.</p>
+<div class="table-wrap"><table class="feed">
+  <thead><tr><th>Tool</th><th>Status</th><th>SHA-256</th><th>Reason</th></tr></thead>
   <tbody>
   {% for p in pins %}
     <tr><td class="mono">{{ p.upstream }}__{{ p.name }}</td>
@@ -27,4 +28,4 @@
     <tr><td colspan="4" class="empty">No tools pinned yet.</td></tr>
   {% endfor %}
   </tbody>
-</table>
+</table></div>

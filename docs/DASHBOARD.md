@@ -7,8 +7,16 @@ on its own with `mcpshield dashboard`. Both read the same audit and state
 databases.
 
 All scripts are vendored, so it works offline. Icons are inline SVG from
-one sprite (`templates/_icons.html`), and there are no emoji. It follows
-the system's light or dark theme.
+one sprite (`templates/_icons.html`), and there are no emoji. The look
+follows DevSwarm and Engram: a light grey page, white rounded cards, the
+system font, a frosted header and pill buttons (`static/css/site.css` for the
+shared tokens, `app.css` for the dashboard's parts, `how.css` for the
+animation). Light is the default; the switch in the header picks night,
+and the browser remembers it.
+
+Every response carries a strict Content-Security-Policy (scripts only from
+the dashboard itself, no `eval`, no framing), `X-Frame-Options: DENY`,
+`nosniff` and a same-origin referrer policy.
 
 ## Logging in
 
@@ -38,7 +46,34 @@ a password.
 
 To reach it from another machine, keep it on loopback and use an SSH
 tunnel (`ssh -L 8766:127.0.0.1:8766 host`), or put it behind a reverse
-proxy with TLS and its own authentication.
+proxy with TLS and set `dashboard.public_url` to the address people use
+(its host is then accepted, and its origin may post approvals).
+
+### Showcase mode
+
+With `dashboard.public: true`, people without the token can look around,
+read-only:
+
+- `/` shows a landing page (what MCPShield is, the seven threats, the
+  published-attack results); the operator, signed in, still lands on the
+  dashboard. The landing page is also at `/about`.
+- every tab, the How it works page and the live feed are viewable, with a
+  "Read-only demo" note;
+- approval cards show their buttons greyed out, and any POST without the
+  token is refused (401), whatever the origin.
+
+**Only turn it on for demo data.** Point `audit.db_path` and `state.db_path`
+at a separate folder and fill it with replays of published attacks:
+
+```bash
+mcpshield bench wild --record .mcpshield-showcase   # no model, no real traffic
+mcpshield dashboard -c mcpshield.showcase.yaml      # public: true, public_url: https://...
+```
+
+Each replay goes through a real gateway, so the feed, detections,
+quarantined tools and their review cards are genuine decisions, under
+several client identities. Run the recording again to refresh the 24-hour
+counters.
 
 ## Header numbers
 
@@ -203,6 +238,7 @@ All endpoints require the dashboard cookie (or `?token=`).
 | GET | `/?tab=live\|approvals\|detections\|upstreams\|usage` | Main page |
 | GET | `/how` | How it works |
 | GET | `/tested` | Tested against real attacks (**public**, no token) |
+| GET | `/about` | The landing page (showcase mode: also at `/` for visitors) |
 | GET | `/fragments/{feed,feed/rows,approvals,detections,upstreams,usage}` | HTMX fragments |
 | POST | `/approvals/{id}/approve`, `/approvals/{id}/deny` | Decide an approval (same-origin only) |
 | GET | `/api/audit?after=SEQ` | Up to 200 audit records after `SEQ` (JSON) |

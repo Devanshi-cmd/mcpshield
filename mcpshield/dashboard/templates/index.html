@@ -1,30 +1,44 @@
 {% extends "base.html" %}
+{% set heroes = {
+  "live": ("Live feed", "Every call, checked.", "Each decision the gateway makes, as it happens. Hover a target to see the reason."),
+  "approvals": ("Approvals", "Nothing runs until you decide.", "Calls held by a require_approval rule, and tools that changed or were flagged since they were approved."),
+  "detections": ("Detections", "Caught, with the evidence.", "Every finding shows where the text was hidden and how MCPShield revealed it."),
+  "upstreams": ("Upstreams", "One connection per client.", "Health of each server, per client identity, and the pinned fingerprint of every tool."),
+  "usage": ("Usage", "Who calls what, and how often.", "Calls per minute for each client over the last hour. Useful for setting rate limits."),
+} %}
+{% set h = heroes.get(tab, heroes["live"]) %}
+{% block title %}{{ h[0] }} · MCPShield{% endblock %}
 {% block main %}
-<section class="kpis" aria-label="Last 24 hours">
-  <div class="kpi"><span class="n">{{ stats.total }}</span><span class="l">decisions (24h)</span></div>
-  <div class="kpi ok"><span class="n">{{ stats.allowed }}</span><span class="l">allowed</span></div>
-  <div class="kpi warn"><span class="n">{{ stats.flagged }}</span><span class="l">flagged / redacted</span></div>
-  <div class="kpi bad"><span class="n">{{ stats.blocked }}</span><span class="l">blocked / quarantined</span></div>
+<section class="page-hero">
+  <p class="eyebrow">{{ h[0] }}</p>
+  <h1>{{ h[1] }}</h1>
+  <p>{{ h[2] }}</p>
 </section>
 
-{% if tab == "live" %}
-<section class="card">
-  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Live feed</h2><span class="live-dot" id="live-status">connecting…</span></div>
-  <div id="feed" hx-get="/fragments/feed" hx-trigger="load" hx-swap="innerHTML"></div>
+{% if visitor %}
+<p class="readonly-note"><b>This is a read-only demo.</b> The traffic below comes from replaying published attacks against a test gateway (<a href="/tested">see which</a>), not from real users. Approving or denying needs the operator's token.</p>
+{% endif %}
+
+<section class="kpis" aria-label="Last 24 hours">
+  <div class="kpi"><span class="n">{{ stats.total }}</span><span class="l">Decisions (24h)</span></div>
+  <div class="kpi ok"><span class="n">{{ stats.allowed }}</span><span class="l">Allowed</span></div>
+  <div class="kpi warn"><span class="n">{{ stats.flagged }}</span><span class="l">Flagged or redacted</span></div>
+  <div class="kpi bad"><span class="n">{{ stats.blocked }}</span><span class="l">Blocked or quarantined</span></div>
 </section>
-{% elif tab == "approvals" %}
+
+{% if tab == "approvals" %}
 <section class="card">
-  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-approval"/></svg>Approval queue</h2><span class="muted">calls held by <code>require_approval</code> rules, and changed or flagged tools</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-approval"/></svg>Approval queue</h2><span class="muted">refreshes every 2 seconds</span></div>
   <div id="approvals" hx-get="/fragments/approvals" hx-trigger="load, every 2s" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "detections" %}
 <section class="card">
-  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-radar"/></svg>Detections</h2><span class="muted">what the detectors found, with the evidence</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-radar"/></svg>Detections</h2><span class="muted">newest first</span></div>
   <div hx-get="/fragments/detections" hx-trigger="load, every 5s" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "upstreams" %}
 <section class="card">
-  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-server"/></svg>Upstream health</h2><span class="muted">per client connection, refreshed every few seconds</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-server"/></svg>Upstream health</h2><span class="muted">refreshed every few seconds</span></div>
   <div hx-get="/fragments/upstreams" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "usage" %}
@@ -32,8 +46,13 @@
   <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>Usage by client</h2><span class="muted">calls per minute, last hour</span></div>
   <div hx-get="/fragments/usage" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
 </section>
+{% else %}
+<section class="card">
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Live feed</h2><span class="live-dot" id="live-status">connecting…</span></div>
+  <div id="feed" hx-get="/fragments/feed" hx-trigger="load" hx-swap="innerHTML"></div>
+</section>
 {% endif %}
 {% endblock %}
 {% block scripts %}
-{% if tab == "live" %}<script src="/static/js/feed.js" defer></script>{% endif %}
+{% if tab not in ("approvals", "detections", "upstreams", "usage") %}<script src="/static/js/feed.js" defer></script>{% endif %}
 {% endblock %}

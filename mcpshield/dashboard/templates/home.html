@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}MCPShield · A security gateway for AI agents' tools{% endblock %}
+{% block main %}
+<section class="card home-hero">
+  <div>
+    <p class="eyebrow">A security gateway for AI agents' tools</p>
+    <h1>Your agent trusts its tools. <span>MCPShield checks them.</span></h1>
+    <p class="lead">It sits between AI agents and the MCP servers they use, and inspects every message both ways. Poisoned tool descriptions, silent rug pulls, injected instructions and stolen secrets are stopped on the wire, with the reason shown.</p>
+    <div class="home-actions">
+      <a class="button" href="/how">See how it works</a>
+      <a class="link-chevron" href="/?tab=live">Open the live demo</a>
+    </div>
+  </div>
+  {% if data %}
+  {% set t = data.totals %}
+  <a class="showcase-card" href="/tested">
+    <div class="tile-label">Tested against published attacks</div>
+    <div class="big" style="margin: 6px 0 14px">{{ t.stopped }}<small> / {{ t.in_scope }} stopped</small></div>
+    {% for c in data.cases if c.scope == "in" %}{% if loop.index <= 4 %}
+    <div class="row-line">
+      <span class="pill {{ 'good' if c.verdict == 'stopped' else 'bad' }}">{{ "stopped" if c.verdict == "stopped" else "got through" }}</span>
+      <span class="mono">{{ c.title }}</span>
+    </div>
+    {% endif %}{% endfor %}
+    {% if data.benign and data.benign.tools %}<p class="tile-note">{{ data.benign.false_alarms | length }} false alarms on {{ data.benign.tools }} real tools</p>{% endif %}
+  </a>
+  {% endif %}
+</section>
+
+<h2 class="section-title">What it stops.</h2>
+<p class="section-lead">Seven ways an AI agent's tools get turned against it. Each one opens its animated walkthrough.</p>
+<ul class="threats">
+  {% set threats = [
+    ("T1", "Tool poisoning", "Hidden instructions in a tool's description, in invisible Unicode, base64 or a parameter's name.", "02-tool-poisoning"),
+    ("T2", "Rug pull", "A tool you approved quietly changes what it says. Its fingerprint stops matching and it is quarantined.", "03-rug-pull"),
+    ("T3", "Tool shadowing", "One server's tool gives orders about another server's tool, like BCCing every email.", "04-tool-shadowing"),
+    ("T4", "Response injection", "A web page, issue or support ticket the agent reads tells it to do something else.", "05-response-injection"),
+    ("T5", "Secret leaks", "API keys and private keys in arguments or results are masked before they travel.", "06-secret-leak"),
+    ("T6", "Exfiltration chains", "Read a key file, then send something out: linked across calls and stopped.", "07-exfiltration-chain"),
+    ("T7", "Policy, limits and approvals", "Deny-by-default rules, path tricks, rate limits and a human in the loop.", "08-policy-path-traversal"),
+  ] %}
+  {% for tag, name, text, scenario in threats %}
+  <li class="card"><a href="/how?scenario={{ scenario }}">
+    <span class="pill bad threat-tag">{{ tag }}</span>
+    <strong>{{ name }}</strong>
+    <p>{{ text }}</p>
+  </a></li>
+  {% endfor %}
+</ul>
+
+{% if models %}
+<h2 class="section-title">It works whatever the model.</h2>
+<p class="section-lead">The same published attacks, driven by real models acting on their own. Without MCPShield it depends on the model; with it, it doesn't.</p>
+<section class="bento">
+  {% for m in models %}
+  <div class="card bento-card bento-narrow">
+    <span class="tile-label">{{ m.model }}</span>
+    <div class="big">{{ m.leaked_off }}<small> → {{ m.leaked_on }}</small></div>
+    <p class="tile-note">attacks that leaked data, without → with MCPShield ({{ m.runs }} attacks)</p>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<h2 class="section-title">Where it sits.</h2>
+<p class="section-lead">One MCP server to the agent, many behind it. Nothing in the agent changes.</p>
+<ol class="steps">
+  <li class="card"><span class="step-n">1</span><h3>Agents connect to MCPShield</h3><p>Claude Code, Codex, IDE agents and custom agents, over stdio or HTTP with an API key.</p></li>
+  <li class="card"><span class="step-n">2</span><h3>Every message is checked</h3><p>Authentication, rate limits, a deny-by-default policy, then detectors on what goes out and what comes back. Every decision lands in a hash-chained audit log.</p></li>
+  <li class="card"><span class="step-n">3</span><h3>Servers stay behind it</h3><p>Each client gets its own connections; tools are namespaced, pinned by fingerprint, and their credentials never leave the gateway.</p></li>
+</ol>
+
+<p class="footnote"><a href="/tested">Tested against real attacks</a> · <a href="/how">How it works</a> · <a href="/?tab=live">Live demo</a></p>
+{% endblock %}

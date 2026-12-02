@@ -13,3 +13,7 @@ sandbox/
 node_modules/
 .env
 .mcp.json
+
+# showcase dashboard (demo data and its config)
+.mcpshield-showcase/
+mcpshield.showcase.yaml

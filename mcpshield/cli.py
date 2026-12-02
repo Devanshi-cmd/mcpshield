@@ -810,6 +810,14 @@ def bench_wild(
             "(anthropic:claude-haiku-5-5, openrouter:<model>, venice:<model>). Repeatable.",
         ),
     ] = None,
+    record: Annotated[
+        Path | None,
+        typer.Option(
+            "--record",
+            help="Instead, replay every attack through the gateway into this folder's "
+            "audit.db and state.db: demo data for a showcase dashboard (dashboard.public).",
+        ),
+    ] = None,
 ) -> None:
     """Replay published, in-the-wild MCP attacks with the gateway off and on.
 
@@ -827,6 +835,13 @@ def bench_wild(
     from attacks.wild import SYSTEM_PROMPT as OPERATOR_PROMPT
 
     logging_off()
+    if record is not None:
+        from attacks.wild import record_showcase
+
+        with err.status(f"Recording into {record}..."):
+            n = anyio.run(record_showcase, load_cases(), record)
+        out.print(f"Recorded {n} attacks into {record}/audit.db and state.db")
+        return
     models: list[tuple[str, str, Any]] = []
     for spec in llm or []:
         provider, _, model = spec.partition(":")

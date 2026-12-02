@@ -168,3 +168,23 @@ def test_no_false_alarms_on_real_public_tools() -> None:
     result = scan_benign()
     assert result["tools"] >= 200
     assert result["false_alarms"] == [], result["false_alarms"]
+
+
+def test_record_showcase_writes_demo_data(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import sqlite3
+
+    from attacks.wild import record_showcase
+
+    cases = [
+        c
+        for c in CASES_LIST
+        if c.id in ("invariant-tool-poisoning", "cyberark-full-schema-poisoning")
+    ]
+    assert anyio.run(record_showcase, cases, tmp_path / "rel" / ".." / "show") == 2
+    audit = sqlite3.connect(tmp_path / "show" / "audit.db")
+    state = sqlite3.connect(tmp_path / "show" / "state.db")
+    idents = {r[0] for r in audit.execute("SELECT DISTINCT identity FROM audit") if r[0]}
+    assert idents == {"claude-code", "codex"}  # one identity per case
+    upstreams = {r[0] for r in state.execute("SELECT DISTINCT upstream FROM tool_pins")}
+    assert {"calc", "calc2"} <= upstreams  # same server key, kept apart
+    assert state.execute("SELECT COUNT(*) FROM approvals WHERE status='pending'").fetchone()[0] == 2

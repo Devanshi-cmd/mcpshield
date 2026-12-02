@@ -1,29 +1,27 @@
-/* "How it works" tab. Only transform/opacity are animated (smooth at 60 fps). */
+/* "How it works" page (colours: site.css tokens, plus the scene's own below). Only transform/opacity are animated (smooth at 60 fps). */
 :root {
-  --req: #3b82f6;
-  --resp: #16a34a;
-  --notif: #8b5cf6;
-  --err: #dc2626;
+  --req: #0071e3;
+  --resp: #248a3d;
+  --notif: #5e5ce6;
+  --err: #d70015;
   --node: #ffffff;
-  --node-line: #cbd2dc;
-  --gw-fill: #f4f7fb;
+  --node-line: #d2d2d7;
+  --gw-fill: #f5f5f7;
   --stage: #ffffff;
-  --evil: #ef4444;
-  --path: #c6ced9;
+  --evil: #ff3b30;
+  --path: #d2d2d7;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --req: #60a5fa;
-    --resp: #4ade80;
-    --notif: #a78bfa;
-    --err: #f87171;
-    --node: #1b212b;
-    --node-line: #364152;
-    --gw-fill: #121821;
-    --stage: #1b212b;
-    --evil: #f87171;
-    --path: #2f3a4b;
-  }
+:root[data-theme="dark"] {
+  --req: #0a84ff;
+  --resp: #30d158;
+  --notif: #7d7aff;
+  --err: #ff6961;
+  --node: #2e2e31;
+  --node-line: #4a4a4e;
+  --gw-fill: #1c1c1e;
+  --stage: #2e2e31;
+  --evil: #ff453a;
+  --path: #4a4a4e;
 }
 
 .how { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; }
@@ -282,3 +280,29 @@
 .ov .rw .ico { stroke-width: 2.6; }
 .ctl { display: inline-flex; align-items: center; justify-content: center; }
 .ctl .ico { width: 17px; height: 17px; }
+
+/* ---- DevSwarm / Engram look: rounder panels, pill controls ---- */
+.how { gap: 20px; grid-template-columns: 280px minmax(0, 1fr); }
+.how-side { padding: 22px 20px; box-shadow: var(--shadow); border-color: var(--border); top: 76px; }
+.how-side h2 { font-size: 21px; letter-spacing: -0.02em; margin-bottom: 8px; }
+.intro { font-size: 14px; }
+.guardrail-note { border-radius: 14px; padding: 12px 14px; font-size: 13px; }
+.scenario-list li { border-radius: 10px; padding: 8px 10px; font-size: 14px; }
+.scenario-list li[aria-selected="true"] { background: var(--running-bg); color: var(--link); }
+.scene-wrap { box-shadow: var(--shadow); border-color: var(--border); }
+.how-page-hero { padding: 8px 0 24px; }
+.how-page-hero h1 { font-size: clamp(32px, 4.4vw, 48px); }
+.how-page-hero p:not(.eyebrow) { margin: 8px 0 0; max-width: 720px; color: var(--muted); font-size: 19px; }
+@media (max-width: 900px) {
+  .how { grid-template-columns: minmax(0, 1fr); }
+  .how-side { position: static; }
+}
+
+.ctl { width: 40px; height: 40px; border-radius: 50%; border-color: var(--baseline); }
+.ctl.play { width: 52px; height: 52px; background: var(--action); border-color: var(--action); }
+.ctl.play:hover { background: var(--action-hover); }
+#scrub, #speed { accent-color: var(--action); }
+.narration, .inspector { padding: 18px 20px; box-shadow: var(--shadow); border-color: var(--border); }
+.panel-title { text-transform: none; letter-spacing: -0.01em; font-size: 15px; color: var(--ink); }
+#inspect-json { background: var(--code); border-radius: 12px; padding: 12px 14px; font-size: 12.5px; }
+.live-toggle input:checked + .switch { background: var(--good); }
