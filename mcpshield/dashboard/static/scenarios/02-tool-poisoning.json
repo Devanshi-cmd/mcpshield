@@ -47,7 +47,8 @@
       "gw.out",
       "detect"
      ],
-     "bad": true
+     "bad": true,
+     "fade": true
     },
     {
      "do": "stage",

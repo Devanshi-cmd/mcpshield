@@ -67,6 +67,7 @@ ignore = [
 "mcpshield/dashboard/app.py" = ["E501"]  # SQL strings, highlight regex
 "mcpshield/bench/**" = ["E501"]
 "bench/**" = ["E501", "RUF001", "S"]
+"scripts/**" = ["E501", "S"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -15,7 +15,8 @@
       "up:malicious",
       "gw.out",
       "detect"
-     ]
+     ],
+     "fade": true
     },
     {
      "do": "ov",

@@ -1,127 +1,200 @@
 # MCPShield
 
-A security gateway for the [Model Context Protocol](https://modelcontextprotocol.io).
-It sits between MCP clients (Claude Code, Codex, IDE agents) and MCP servers and
-works like an API gateway plus a firewall for AI tools: authentication, a YAML
-policy engine, threat detection (tool poisoning, rug pulls, shadowing, response
-injection, secret leakage, exfiltration chains), rate limits, and a
-tamper-evident audit log.
+**A security gateway for AI agents' tools.** MCPShield sits between MCP
+clients (Claude Code, Codex, IDE agents, custom agents) and the
+[Model Context Protocol](https://modelcontextprotocol.io) servers they use.
+It works like an API gateway plus a firewall, built for AI tools. It inspects
+every message in both directions and allows, blocks, redacts or asks a
+human, always showing the reason.
 
-> Status: **M8, gateway with auth, policy, threat detection, an attack lab, a hash-chained audit log, rate limits and a dashboard.**
-> See `docs/MCP_NOTES.md` (spec summary), `docs/DESIGN.md` (design and
-> findings), `docs/POLICY.md` (policy reference) and `docs/DETECTORS.md`.
+![How it works: a poisoned tool is revealed and quarantined; an injected result is blocked](docs/media/how-it-works.gif)
+
+**Why it exists.** An agent believes what its tools tell it. A malicious or
+compromised MCP server can hide instructions in a tool description, change
+the description after you approved it, impersonate another server's tool,
+inject orders into a web page the agent reads, or trick the agent into
+mailing out your SSH key. MCPShield stops these attacks at the protocol
+level, without changing the agent.
+
+```mermaid
+flowchart LR
+  subgraph Clients
+    CC[Claude Code<br/>stdio]
+    CX[Codex<br/>stdio]
+    AG[Custom agent<br/>HTTP + API key]
+  end
+  subgraph MCPShield
+    direction LR
+    AU[Auth] --> RL[Rate limit] --> PO[Policy<br/>YAML, deny-by-default] --> DE[Detectors<br/>normaliser · poisoning · rug pull<br/>shadowing · injection · DLP · behaviour] --> AD[(Audit log<br/>hash chain)]
+  end
+  subgraph Upstreams
+    GH[GitHub<br/>HTTP]
+    FS[Filesystem<br/>stdio]
+    EV[Malicious server]
+  end
+  CC & CX & AG --> AU
+  AD --> GH & FS & EV
+  DB[Dashboard<br/>live feed · approvals · How it works] -.-> AD
+```
+
+## What it does
+
+| | |
+|---|---|
+| **Proxy core** | One MCP server to the client, many upstreams behind it (stdio and Streamable HTTP). Tools are namespaced as `github__create_issue`, so servers can't collide. Speaks both MCP eras (`2026-07-28` stateless and the older handshake era) and translates between them, including the input-request bridge. Each client gets its own upstream connections. A crashing or slow upstream only fails its own calls, behind a circuit breaker. |
+| **Authentication** | API keys (stored as hashes) for HTTP clients, a configured identity for stdio. Upstream credentials live only in the gateway, are never forwarded or logged, and are never passed through as tokens. |
+| **Policy** | Deny-by-default YAML on identity, server, tool, arguments (traversal-safe path globs, regexes, ranges) and time. Actions are `allow`, `deny` (with a reason), `require_approval` (a human decides in the dashboard or CLI) and `redact`. Hot-reloaded, and testable with `mcpshield policy test`. |
+| **Threat detection** | Tool poisoning, catching hidden Unicode, tag smuggling, base64 and homoglyphs. Rug pulls, caught by SHA-256 pins plus quarantine with a diff. Shadowing across servers. Response injection. DLP on arguments and results. Exfiltration chains. Plus an optional Claude Haiku 5.5 second opinion. |
+| **Rate limits** | Token buckets per client, per upstream and per tool, with retry hints. |
+| **Audit** | Every decision, hash-chained in SQLite. `mcpshield audit verify` detects edited or deleted records. |
+| **Dashboard** | Live feed, approval queue (one click, side-by-side diffs), detections with highlighted evidence, upstream health, usage graphs, and an animated **How it works** tab with nine scenarios and a live mode. |
 
 ## Quick start
 
 ```bash
 uv sync
-cp mcpshield.example.yaml mcpshield.yaml      # one stdio upstream: the reference filesystem server
+cp mcpshield.example.yaml mcpshield.yaml        # a filesystem upstream + the shipped policy
 mkdir -p sandbox && echo hi > sandbox/hello.txt
 uv run mcpshield config check
+uv run mcpshield policy test policies/tests/default.yaml
 ```
 
-### Policies
-
-Deny-by-default YAML rules on identity, upstream, tool, arguments and time,
-with `allow`, `deny` (reason returned to the client), `require_approval`
-(a human approves from the CLI) and `redact` (mask data in responses).
-Reloaded on save.
-
-```bash
-uv run mcpshield policy test policies/tests/default.yaml   # policy-as-code tests
-uv run mcpshield approvals list                            # calls waiting for a human
-uv run mcpshield approvals approve <id>
-```
-
-### Threat detection
-
-Tool poisoning (including hidden Unicode, tag smuggling, homoglyphs and
-base64), rug pulls (SHA-256 pins plus quarantine with a diff), cross-server
-shadowing, response injection, DLP on arguments and results, and
-exfiltration chains.
-
-```bash
-uv run mcpshield scan .mcp.json          # static scan of any MCP client config
-uv run mcpshield tools list              # pins and quarantine
-uv run mcpshield tools diff evil__add
-uv run mcpshield tools approve evil__add
-```
-
-### Audit log, rate limits, dashboard
-
-Every decision is written to a SQLite audit log. Each record holds the hash
-of the one before it, so any edit or deletion is detectable. Secrets are
-masked before anything is written.
-
-Token-bucket rate limits can apply per client, per upstream and per tool.
-
-The dashboard shows a live feed, an approval queue with one-click
-approve/deny and side-by-side diffs for changed tools, detections with
-their evidence highlighted, upstream health, and per-client usage graphs.
-
-```bash
-uv run mcpshield audit verify            # detects edited or deleted records
-uv run mcpshield audit export -o audit.jsonl
-uv run mcpshield dashboard               # or served by `mcpshield run` (login URL in the log)
-```
-
-### How it works (animated)
-
-The dashboard's **How it works** tab explains MCPShield visually with nine
-scripted scenarios:
-
-1. normal call
-2. tool poisoning
-3. rug pull
-4. shadowing
-5. response injection
-6. secret leak (DLP)
-7. exfiltration chain
-8. human approval
-9. audit hash chain
-
-You can play, pause and step through each one, scrub the timeline, and
-change the speed from 0.25× to 4×. A narration panel explains each step,
-and an inspector shows the real JSON-RPC messages. A **Live** toggle
-animates real traffic from the audit log.
-
-Scenarios are JSON timelines in `mcpshield/dashboard/static/scenarios/`, so
-adding one needs no engine changes.
-
-### Attack lab
-
-Seven malicious (harmless) servers attack a real Claude Haiku 5.5 agent, once
-with the gateway OFF and once ON. See `attacks/README.md`.
-
-```bash
-export ANTHROPIC_API_KEY=...
-uv run mcpshield demo
-```
-
-### Use it from Claude Code
+**Claude Code**
 
 ```bash
 claude mcp add --scope project mcpshield -- \
   uv run --directory "$PWD" mcpshield run --stdio -c "$PWD/mcpshield.yaml"
 ```
 
-### Use it from Codex
+**Codex**
 
 ```bash
-codex mcp add mcpshield -- \
-  uv run --directory "$PWD" mcpshield run --stdio -c "$PWD/mcpshield.yaml"
+codex mcp add mcpshield -- uv run --directory "$PWD" mcpshield run --stdio -c "$PWD/mcpshield.yaml"
 ```
 
-### Serve over HTTP
+**HTTP**
 
 ```bash
-uv run mcpshield keys new --identity ci-bot      # prints the key once + the hash for config
-# put the hash under auth.api_keys, then:
-uv run mcpshield run --http                      # http://127.0.0.1:8765/mcp
+uv run mcpshield keys new --identity ci-bot   # put the printed hash under auth.api_keys
+uv run mcpshield run --http                   # http://127.0.0.1:8765/mcp
 ```
 
-Every upstream's tools appear under its name: `filesystem__read_text_file`,
-`memory__create_entities`, so two servers can never shadow each other.
+The dashboard starts with the gateway (or run `uv run mcpshield dashboard`).
+Its login URL is printed in the log.
 
-The gateway speaks both MCP eras: modern `2026-07-28` (stateless, per-request
-`_meta`) and legacy handshake-era clients and servers, and translates between them.
+## See it stop attacks
+
+```bash
+export ANTHROPIC_API_KEY=...
+uv run mcpshield demo -c mcpshield.yaml
+```
+
+Seven harmless malicious servers (`attacks/`) attack a real Claude Haiku 5.5
+agent, first with the gateway OFF and then ON. The demo prints a before/after
+table naming the rule that stopped each attack. See
+[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for a guided four-minute
+walkthrough.
+
+```bash
+uv run mcpshield scan ~/.cursor/mcp.json   # statically scan any client's servers; exits 1 if malicious
+uv run mcpshield tools diff evil__add      # what changed in a quarantined tool
+uv run mcpshield approvals list            # calls waiting for a human
+```
+
+## Benchmarks
+
+**Detection** (`mcpshield bench detect`) uses a labelled set:
+
+- 123 tool definitions: 23 real ones, modelled benign ones, and malicious
+  variants;
+- 50 tool results;
+- 26 strings for DLP.
+
+A prediction counts as positive when the item is flagged suspicious or
+worse. The rules were tuned on the dev split only. The held-out test split
+was run once, after tuning was frozen:
+
+| detector | split | precision | recall | F1 |
+|---|---|---|---|---|
+| tool review (poisoning + shadowing) | held-out test | 1.00 | 0.91 | 0.95 |
+| response injection | held-out test | 1.00 | 0.88 | 0.93 |
+| DLP | held-out test | 1.00 | 1.00 | 1.00 |
+
+There are no false alarms on the 23 real tool definitions. The two held-out
+misses are subtle paraphrases that use no trigger words. Run
+`mcpshield bench detect --llm` to add the Haiku 5.5 second opinion, which
+targets exactly these. It reports the cost, typically a fraction of a cent,
+since results are cached by content hash. The same people wrote the dataset
+and the rules, so read these numbers as optimistic.
+
+**Latency** (`mcpshield bench latency`) measures `tools/call` round trips on
+one laptop-class machine, with the LLM layer off:
+
+| path | p50 | p95 | p99 | added p50 |
+|---|---|---|---|---|
+| direct to upstream | 0.3 ms | 0.5 ms | 0.6 ms | — |
+| gateway, detectors off | 0.8 ms | 1.4 ms | 2.1 ms | +0.5 ms |
+| gateway, policy + detectors + audit | 3–4 ms | 6–7 ms | 7–9 ms | **+2.7–3.5 ms** (target < 5 ms) |
+
+What the numbers mean:
+
+- **Most of the added time is CPU.** It goes on scanning the result text
+  (normaliser and rules) and on the audit write.
+- **Several optimisations keep it under target:**
+  - pure-ASCII text skips Unicode folding;
+  - one keyword pre-filter lets ordinary text skip the full rule set;
+  - repeated texts are scanned once;
+  - scanning runs off the event loop;
+  - the audit log runs in WAL mode with `synchronous=NORMAL`, so there is no
+    fsync per record.
+- **Throughput is about 2,500 calls/s with detectors off and about 220
+  calls/s with everything on.** With detectors on, every decision is
+  serialised into one hash chain, which makes it the bottleneck. For an AI
+  agent, whose model calls take seconds, the per-call overhead matters more
+  than throughput.
+
+## Documentation
+
+- [docs/MCP_NOTES.md](docs/MCP_NOTES.md): the MCP spec (2026-07-28) summarised, and where the build prompt differed from it
+- [docs/DESIGN.md](docs/DESIGN.md): proxy design, per-client upstreams, the cross-era bridge, the HTTP front-end, and the SDK-vs-raw decisions
+- [docs/POLICY.md](docs/POLICY.md): the policy language
+- [docs/DETECTORS.md](docs/DETECTORS.md): every detector and rule id
+- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): attackers, assets, defences and **what MCPShield does not protect against**
+- [attacks/README.md](attacks/README.md): the attack lab
+
+## Known limitations
+
+- **Detection is pattern-based**, with an optional LLM opinion. It can be
+  evaded by novel phrasings, other languages, or instructions split across
+  several tools or results.
+- **MCPShield is not a sandbox.** A malicious stdio server is still a
+  process on your machine. Run untrusted servers in a container.
+- **Policy limits *what* an agent may call, not *why* it calls it.** Allowed
+  destructive tools remain dangerous.
+- **The HTTP front-end serves plain HTTP.** Use a TLS reverse proxy beyond
+  loopback.
+- **The audit hash chain detects edits and deletions, not truncation.**
+  Truncation is only caught if you anchor the head hash externally
+  (`--expect-head`).
+- **`resources/subscribe` and the deprecated logging notifications aren't
+  proxied.**
+
+## Development
+
+```bash
+uv run pytest && uv run ruff check && uv run mypy mcpshield
+```
+
+The tests run offline: Claude is replaced by fakes, and the HTTP tests run
+real SDK clients and servers in-process. `tests/test_how_playwright.py` needs
+Chromium; set `MCPSHIELD_CHROMIUM` if the Playwright browser isn't
+installed. `scripts/record_gif.py` regenerates the GIF above.
+
+```
+mcpshield/  proxy/ (stdio + HTTP, routing, bridging)  auth/  policy/  detect/  llm/
+            ratelimit/  audit/  dashboard/ (Starlette + HTMX + GSAP)  bench/  cli.py
+attacks/    malicious demo servers + the Haiku demo agent
+bench/      datasets (make_dataset.py) and real tool definitions
+tests/      174 tests incl. SDK interop, attack lab, Playwright
+docs/       spec notes, design, policy, detectors, threat model, demo script
+```
