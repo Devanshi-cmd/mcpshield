@@ -115,8 +115,15 @@ What to look at:
 
 ## 7. Watch it stop real attacks (optional)
 
+Put your key in `.env` (copy `.env.example`; it is git-ignored), then
+run the demo:
+
 ```bash
-export ANTHROPIC_API_KEY=...
+# .env
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+```bash
 uv run mcpshield demo -c mcpshield.yaml
 ```
 

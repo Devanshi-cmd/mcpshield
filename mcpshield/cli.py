@@ -96,6 +96,11 @@ def main(
     ] = False,
 ) -> None:
     """MCPShield command-line interface."""
+    # Secrets such as ANTHROPIC_API_KEY or upstream tokens (${VAR} in the
+    # config) can live in ./.env; the real environment takes precedence.
+    from mcpshield.dotenv import load as load_dotenv
+
+    load_dotenv(Path(".env"))
 
 
 # --------------------------------------------------------------------------- run

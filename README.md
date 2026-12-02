@@ -108,7 +108,7 @@ In a container, set `downstream.http.host: 0.0.0.0`, and put TLS in front.
 ## See it stop attacks
 
 ```bash
-export ANTHROPIC_API_KEY=...
+cp .env.example .env   # then set ANTHROPIC_API_KEY in .env
 uv run mcpshield demo -c mcpshield.yaml
 ```
 

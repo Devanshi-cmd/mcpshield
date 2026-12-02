@@ -7,7 +7,7 @@ Run these before recording:
 ```bash
 uv sync
 cp mcpshield.example.yaml mcpshield.yaml
-export ANTHROPIC_API_KEY=...          # the attack-lab agent is Claude Haiku 5.5
+# put ANTHROPIC_API_KEY in .env (copy .env.example); the attack-lab agent is Claude Haiku 5.5
 uv run mcpshield dashboard            # terminal 1: copy the login URL it prints
 ```
 

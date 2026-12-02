@@ -282,6 +282,12 @@ can only *add* findings. If the API fails, the rules' verdict stands.
 
 ## Environment variables
 
+Every `mcpshield` command loads `./.env` (from the directory it runs in)
+before anything else. Copy `.env.example` to `.env` and fill it in.
+Variables already set in your shell take precedence, empty values are
+ignored, and values are never printed. `.env` is git-ignored and kept out
+of the Docker image.
+
 | variable | used by |
 |---|---|
 | `MCPSHIELD_CONFIG` | Default for `-c/--config` in every command. |

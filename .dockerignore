@@ -10,3 +10,5 @@ mcpshield.yaml
 .mcp.json
 tests
 bench/data/real
+.env
+.env.*
