@@ -34,10 +34,11 @@ from mcp.shared.inbound import (
     find_duplicated_routing_header,
 )
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
 from mcpshield.auth.api_keys import ApiKeyAuthenticator
+from mcpshield.auth.oauth import AuthFailure, OAuthVerifier
 from mcpshield.config import HttpDownstream
 from mcpshield.errors import ShieldError, ShieldErrorCode
 from mcpshield.proxy import jsonrpc
@@ -48,6 +49,8 @@ from mcpshield.proxy.jsonrpc import JSONObject
 log = logging.getLogger(__name__)
 
 SESSION_HEADER = "mcp-session-id"
+#: RFC 9728 Protected Resource Metadata (also served with the MCP path appended).
+PRM_PATH = "/.well-known/oauth-protected-resource"
 _SSE_HEADERS = [
     (b"content-type", b"text/event-stream"),
     (b"cache-control", b"no-cache, no-transform"),
@@ -94,6 +97,8 @@ class HttpFrontend:
         self.gateway = gateway
         self.cfg = cfg
         self.auth = ApiKeyAuthenticator(gateway.config.auth.api_keys)
+        oauth_cfg = gateway.config.auth.oauth
+        self.oauth = OAuthVerifier(oauth_cfg) if oauth_cfg.enabled else None
         self.sessions: dict[str, LegacyHttpSession] = {}
         self.max_bytes = gateway.config.limits.max_message_bytes
 
@@ -111,6 +116,12 @@ class HttpFrontend:
         if scope["type"] != "http":
             return
         path = scope["path"].rstrip("/") or "/"
+        if path.startswith(PRM_PATH):
+            if self.oauth is None:
+                await Response(status_code=404)(scope, receive, send)
+            else:
+                await JSONResponse(self.oauth.resource_metadata())(scope, receive, send)
+            return
         if path == "/healthz":
             await Response("ok", media_type="text/plain")(scope, receive, send)
             return
@@ -125,15 +136,32 @@ class HttpFrontend:
         if denied is not None:
             await denied(scope, receive, send)
             return
-        identity = self.auth.identity_for(req.headers.get("authorization"))
+        authorization = req.headers.get("authorization")
+        identity = self.auth.identity_for(authorization)
         if identity is None:
-            await _json_error(
-                None,
-                ShieldError(ShieldErrorCode.UNAUTHENTICATED, "missing or invalid API key"),
-                401,
-                {"www-authenticate": 'Bearer realm="mcpshield"'},
-            )(scope, receive, send)
-            return
+            failure: AuthFailure | None = None
+            scheme, _, token = (authorization or "").partition(" ")
+            if self.oauth is not None and scheme.lower() == "bearer" and token.strip():
+                try:
+                    identity = await self.oauth.identity_for(token.strip())
+                except AuthFailure as f:
+                    failure = f
+            if identity is None:
+                status = failure.status if failure else 401
+                if self.oauth is not None:
+                    host = req.headers.get("host", "")
+                    md_url = f"{req.url.scheme}://{host}{PRM_PATH}{self.cfg.path}"
+                    challenge = self.oauth.challenge(md_url, failure)
+                else:
+                    challenge = 'Bearer realm="mcpshield"'
+                message = failure.description if failure else "missing or invalid credentials"
+                await _json_error(
+                    None,
+                    ShieldError(ShieldErrorCode.UNAUTHENTICATED, message),
+                    status,
+                    {"www-authenticate": challenge},
+                )(scope, receive, send)
+                return
 
         sid = req.headers.get(SESSION_HEADER)
         session = self.sessions.get(sid) if sid else None

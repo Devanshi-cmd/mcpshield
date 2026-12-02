@@ -1,0 +1,30 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Playwright browser (How it works test)
+        run: uv run playwright install --with-deps chromium-headless-shell
+      - name: Tests, lint, types
+        run: uv run pytest && uv run ruff check && uv run mypy mcpshield
+      - name: Policy-as-code tests
+        run: uv run mcpshield policy test policies/tests/default.yaml --policy policies/default.yaml
+      - name: Detection benchmark (rules only)
+        run: uv run mcpshield bench detect
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t mcpshield:ci .
+      - run: docker run --rm mcpshield:ci --version

@@ -115,10 +115,10 @@ def run(
     if stdio and not cfg.downstream.stdio.enabled:
         err.print("[red]error:[/red] downstream.stdio.enabled is false")
         raise typer.Exit(code=1)
-    if http and not cfg.auth.api_keys:
+    if http and not cfg.auth.api_keys and not cfg.auth.oauth.enabled:
         err.print(
             "[yellow]warning:[/yellow] no auth.api_keys configured: every HTTP request "
-            "will be rejected (create one with 'mcpshield keys new')"
+            "will be rejected (create one with 'mcpshield keys new', or configure auth.oauth)"
         )
     import anyio
 

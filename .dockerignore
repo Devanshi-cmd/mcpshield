@@ -1,0 +1,12 @@
+.venv
+.git
+.mcpshield
+.mypy_cache
+.ruff_cache
+.pytest_cache
+__pycache__
+sandbox
+mcpshield.yaml
+.mcp.json
+tests
+bench/data/real

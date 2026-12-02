@@ -82,6 +82,29 @@ uv run mcpshield run --http                   # http://127.0.0.1:8765/mcp
 The dashboard starts with the gateway (or run `uv run mcpshield dashboard`).
 Its login URL is printed in the log.
 
+**OAuth 2.1** (HTTP clients): MCPShield acts as the resource server.
+
+- It validates JWT access tokens from your authorization server: signature
+  against the JWKS, issuer, expiry, the **audience** (which must be this
+  gateway) and the required scopes.
+- It publishes RFC 9728 metadata at `/.well-known/oauth-protected-resource`.
+- It never forwards client tokens upstream.
+
+```yaml
+auth:
+  oauth: {enabled: true, issuer: "https://auth.example.com", audience: "https://gw.example.com/mcp",
+          required_scopes: ["mcp:tools"], identity_claim: sub}
+```
+
+**Docker**
+
+```bash
+docker build -t mcpshield .
+docker run --rm -p 8765:8765 -v "$PWD/mcpshield.yaml:/app/config/mcpshield.yaml:ro" mcpshield
+```
+
+In a container, set `downstream.http.host: 0.0.0.0`, and put TLS in front.
+
 ## See it stop attacks
 
 ```bash

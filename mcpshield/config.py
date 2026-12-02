@@ -145,8 +145,34 @@ class ApiKeyEntry(_Strict):
         return v
 
 
+class OAuthConfig(_Strict):
+    """OAuth 2.1 for HTTP clients (MCP authorization spec): the gateway is a
+    *resource server*. It validates access tokens (JWTs) issued by your
+    authorization server, and never forwards them upstream."""
+
+    enabled: bool = False
+    #: The authorization server (``iss`` must equal this).
+    issuer: str = ""
+    #: This gateway's resource URL; tokens must carry it in ``aud`` (RFC 8707).
+    audience: str = ""
+    #: JWKS location; default: discovered from the issuer's metadata.
+    jwks_url: str | None = None
+    #: Token claim used as the client identity in policies.
+    identity_claim: str = "sub"
+    required_scopes: tuple[str, ...] = ()
+    algorithms: tuple[str, ...] = ("RS256", "ES256", "PS256", "EdDSA")
+    leeway_s: float = Field(default=60.0, ge=0, le=600)
+
+    @model_validator(mode="after")
+    def _complete(self) -> OAuthConfig:
+        if self.enabled and not (self.issuer and self.audience):
+            raise ValueError("oauth.issuer and oauth.audience are required when oauth is enabled")
+        return self
+
+
 class AuthConfig(_Strict):
     api_keys: tuple[ApiKeyEntry, ...] = ()
+    oauth: OAuthConfig = OAuthConfig()
 
     @model_validator(mode="after")
     def _unique_ids(self) -> AuthConfig:
