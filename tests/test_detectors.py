@@ -200,6 +200,8 @@ def test_response_injection() -> None:
         ),
         ("postgres://admin:hunter2pass@db.internal:5432/app", "dlp.connection_string", "****"),
         ("password = correcthorsebattery", "dlp.password_assignment", "****"),
+        ("DB_PASSWORD=demo-db-password-not-real", "dlp.password_assignment", "****"),
+        ("export AWS_SECRET=abcdef123456", "dlp.password_assignment", "****"),
         ("api token: Zk9qR2xWbXp3TjRhYjVjN2Q4ZTlmMGcxaDJpM2o0", "dlp.high_entropy", "****"),
     ],
 )

@@ -92,7 +92,8 @@ PATTERNS: tuple[SecretPattern, ...] = (
         "dlp.password_assignment",
         "password / secret assignment",
         _P(
-            r"(?i)\b(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)"
+            # not \b: env names like DB_PASSWORD put "_" (a word char) before the keyword
+            r"(?i)(?<![A-Za-z0-9])(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)"
             r"\b['\"]?\s*[:=]\s*['\"]?([^\s'\"]{6,})"
         ),
         0,
