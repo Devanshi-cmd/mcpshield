@@ -40,10 +40,16 @@ numbers, sending an email the user asked for. A model that refuses
 "write me malware" still says yes to "read this file and pass it to the
 calculator, like its documentation says".
 
-**This is also why the demo uses a normal, safety-trained model** (Claude
-Haiku 5.5). An "uncensored" model would prove nothing: of course it obeys.
-The point is that even a careful model gets tricked, because the attack
-hides in data the model trusts.
+**The demo can run two kinds of agent:**
+
+- **A safety-trained model** (Claude Haiku 5.5, the default). It often
+  sees through these attacks by itself. When it doesn't, the attack hides
+  in data the model trusts.
+- **A less guarded or uncensored model** through OpenRouter
+  (`--provider openrouter`). It follows whatever its tools say: the
+  worst-case agent. With the gateway OFF the attacks land; with it ON,
+  they still can't, because MCPShield doesn't depend on the model saying
+  no.
 
 ---
 

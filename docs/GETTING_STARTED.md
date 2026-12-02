@@ -128,7 +128,11 @@ uv run mcpshield demo -c mcpshield.yaml
 ```
 
 Seven deliberately malicious, harmless test servers attack a real Claude
-Haiku 5.5 agent, first with the gateway OFF and then ON. Turn on **Live**
+Haiku 5.5 agent, first with the gateway OFF and then ON. Claude often
+refuses them by itself; to see them land with the gateway OFF, add
+`OPENROUTER_API_KEY` to `.env` and run
+`uv run mcpshield demo -c mcpshield.yaml --provider openrouter --model <id>`
+with a less guarded model. Turn on **Live**
 in the How it works tab to watch it. Without an API key,
 `uv run pytest tests/test_attack_lab.py -v` runs the same attacks with a
 scripted stand-in model.

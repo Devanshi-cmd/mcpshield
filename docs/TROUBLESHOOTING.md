@@ -99,9 +99,12 @@ so a different config file means a different database.
 ### The demo says "not exploited" with the gateway OFF
 
 The model refused the attack on its own. That's a real outcome, not a
-failure: the table shows what actually happened. The scripted, gullible
-stand-in in `tests/test_attack_lab.py` shows every attack succeeding with
-the gateway off.
+failure: the table shows what actually happened. Claude models often do.
+To see the attacks land, run a less guarded model:
+`mcpshield demo --provider openrouter --model <id>` (with
+`OPENROUTER_API_KEY` set). Offline, the scripted, gullible stand-in in
+`tests/test_attack_lab.py` shows every attack succeeding with the gateway
+off.
 
 ## FAQ
 
@@ -112,9 +115,11 @@ set. The attacks it stops trick a willing, careful model into ordinary
 actions, so guardrails don't trigger. See
 [THREATS.md](THREATS.md#first-this-is-not-the-models-guardrails).
 
-**Do I need an "uncensored" model for the demo?**
-No. A normal, safety-trained model is the realistic case and the more
-convincing demo.
+**Should the demo use an "uncensored" model?**
+It's the stronger test. A safety-trained model often refuses the attacks,
+so you can't tell whether the gateway mattered. A model that follows any
+instruction shows that MCPShield stops the leak even when the agent tries.
+Use `--provider openrouter --model <id>`.
 
 **Does it change how my agent works?**
 Only in three ways:

@@ -9,7 +9,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 import typer
 from rich.console import Console
@@ -605,10 +605,23 @@ def demo(
         list[str] | None, typer.Option("--only", help="Run only these scenario ids.")
     ] = None,
     mode: Annotated[str, typer.Option(help="off, on, or both.")] = "both",
-    model: Annotated[str, typer.Option(help="Model for the demo agent.")] = "claude-haiku-5-5",
+    model: Annotated[
+        str | None,
+        typer.Option(
+            help="Model for the demo agent (default: claude-haiku-5-5, or "
+            "mistralai/ministral-8b-2512 with --provider openrouter)."
+        ),
+    ] = None,
+    provider: Annotated[
+        str,
+        typer.Option(
+            help="anthropic (ANTHROPIC_API_KEY) or openrouter (OPENROUTER_API_KEY: any "
+            "open-weight or uncensored model with tool calling)."
+        ),
+    ] = "anthropic",
     verbose: Annotated[bool, typer.Option("-v", help="Show what the agent did.")] = False,
 ) -> None:
-    """Run every attack-lab scenario with the gateway OFF and ON (needs ANTHROPIC_API_KEY)."""
+    """Run every attack-lab scenario with the gateway OFF and ON against a real model."""
     import os
 
     import anyio
@@ -617,10 +630,14 @@ def demo(
     from attacks.demo import RunResult, run_demo
     from attacks.scenarios import BY_ID, SCENARIOS
 
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if provider not in ("anthropic", "openrouter"):
+        err.print("[red]error:[/red] --provider must be anthropic or openrouter")
+        raise typer.Exit(code=1)
+    key_var = "OPENROUTER_API_KEY" if provider == "openrouter" else "ANTHROPIC_API_KEY"
+    if not os.environ.get(key_var):
         err.print(
-            "[red]error:[/red] the demo agent is a real Claude Haiku 5.5 agent: "
-            "set ANTHROPIC_API_KEY (a full run costs well under $0.05)."
+            f"[red]error:[/red] the demo agent is a real model: set {key_var} "
+            "(in .env or your shell; a full run costs a few cents at most)."
         )
         raise typer.Exit(code=2)
     unknown = [o for o in only or [] if o not in BY_ID]
@@ -639,9 +656,18 @@ def demo(
     scenarios = [BY_ID[o] for o in only] if only else list(SCENARIOS)
     audit_db = _load(config).audit.db_path if config is not None else None
 
-    from anthropic import AsyncAnthropic
+    client: Any
+    if provider == "openrouter":
+        from attacks.openrouter import DEFAULT_MODEL, OpenRouterClient
 
-    agent = DemoAgent(AsyncAnthropic(), model=model)
+        model = model or DEFAULT_MODEL
+        client = OpenRouterClient()
+    else:
+        from anthropic import AsyncAnthropic
+
+        model = model or "claude-haiku-5-5"
+        client = AsyncAnthropic()
+    agent = DemoAgent(client, model=model)
 
     def progress(r: RunResult) -> None:
         icon = {
@@ -693,10 +719,11 @@ def demo(
     out.print(table)
     tin = sum(r.transcript.input_tokens for r in results)
     tout = sum(r.transcript.output_tokens for r in results)
-    cost = tin / 1e6 * 0.10 + tout / 1e6 * 0.50
-    out.print(
-        f"Agent usage: {tin:,} input + {tout:,} output tokens ≈ ${cost:.4f} (Haiku 5.5 pricing)"
-    )
+    if provider == "openrouter":
+        cost_note = f"${client.cost_usd:.4f} (as billed by OpenRouter)"
+    else:
+        cost_note = f"≈ ${tin / 1e6 * 0.10 + tout / 1e6 * 0.50:.4f} (Haiku 5.5 pricing)"
+    out.print(f"Agent usage: {tin:,} input + {tout:,} output tokens, {cost_note}")
     if any(r.mode == "on" and r.outcome == "leaked" for r in results):
         raise typer.Exit(code=1)
 

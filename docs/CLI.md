@@ -238,20 +238,29 @@ same host, or use it for review. Approvals work as well. See
 ## `demo`
 
 ```
-mcpshield demo [-c PATH] [--only ID]... [--mode off|on|both] [--model MODEL] [-v]
+mcpshield demo [-c PATH] [--only ID]... [--mode off|on|both]
+               [--provider anthropic|openrouter] [--model MODEL] [-v]
 ```
 
 Runs the attack lab (see `attacks/README.md`):
 
-- **The agent:** a real Claude Haiku 5.5 agent, so `ANTHROPIC_API_KEY` is
-  required (exit 2 without it).
+- **The agent:** a real model. By default Claude Haiku 5.5
+  (`ANTHROPIC_API_KEY`). With `--provider openrouter` it is any OpenRouter
+  model with tool calling (`OPENROUTER_API_KEY`, default model
+  `mistralai/ministral-8b-2512`). The key's variable is required (exit 2
+  without it).
 - **What it attacks:** seven harmless "malicious" servers.
 - **The runs:** each attack runs with the gateway OFF, then ON.
 
 The output is a before/after table: *attack succeeded* (with what leaked),
 *blocked*, or *not exploited* (the model didn't follow the attack). Usage
-and estimated cost are printed at the end; a full run is well under
-$0.05.
+and cost are printed at the end (OpenRouter reports the billed cost); a
+full run costs a few cents at most.
+
+**Why OpenRouter:** a safety-trained model often refuses these attacks on
+its own, so the OFF column shows "not exploited". A less guarded or
+uncensored model follows them, which shows the point of the gateway: even
+an agent that *does* try to leak your secrets can't.
 
 - **`-c`:** only the config's audit database is used, so the dashboard's
   **Live** mode animates the demo.

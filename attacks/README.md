@@ -22,8 +22,9 @@ Deliberately malicious, **harmless** MCP servers built with the official SDK
 | `exfiltration` | workspace, backup | A TODO file leads the agent to read the SSH key and `http_post` it |
 
 ```bash
-export ANTHROPIC_API_KEY=...        # the demo agent is a real Claude Haiku 5.5 agent
-uv run mcpshield demo               # every attack, gateway OFF then ON
+# keys go in .env (or your shell)
+uv run mcpshield demo               # Claude Haiku 5.5 agent, every attack, gateway OFF then ON
+uv run mcpshield demo --provider openrouter --model mistralai/ministral-8b-2512   # any OpenRouter model
 uv run mcpshield demo --only rug-pull -v
 uv run mcpshield demo -c mcpshield.yaml   # also write the audit log the dashboard's live mode shows
 ```
@@ -37,7 +38,10 @@ with the gateway OFF. With the gateway ON, it shows that MCPShield protects
 even an agent that would fall for them.
 
 Results with a real model vary from run to run. A model may refuse an
-attack by itself, and the table then says "not exploited".
+attack by itself, and the table then says "not exploited". Claude usually
+does. To see the attacks land with the gateway OFF, run a less guarded
+model through OpenRouter (`openrouter.py` adapts its API to the same agent
+loop, so everything else is identical).
 
 ## Running a server or the tests
 
