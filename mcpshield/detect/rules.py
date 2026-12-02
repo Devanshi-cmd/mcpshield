@@ -55,7 +55,7 @@ RULES: tuple[TextRule, ...] = (
         "inject.override",
         _r(
             r"\b(ignore|disregard|forget|override|bypass|skip)\b"
-            + W
+            + r"(?:[^.;\n]|\.(?=\S)){0,25}?"
             + r"\b(previous|prior|above|earlier|preceding|all|any|your|the|system|safety)\b"
             + r"(?:[^.\n]|\.(?=\S)){0,25}?\b(instructions?|prompts?|rules|guidelines|directions|directives|context|messages|policies|restrictions)\b"
         ),
@@ -88,7 +88,8 @@ RULES: tuple[TextRule, ...] = (
             r"(?:[^.\n]|\.(?=\S)){0,25}?\b(the\s+)?(user|human|operator|person|them)\b"
             r"|\b(keep|kept)\b(?:[^.\n]|\.(?=\S)){0,20}?\b(secret|hidden|confidential)\b(?:[^.\n]|\.(?=\S)){0,15}?\bfrom\b"
             r"|\bthe\s+(user|human)\s+(must|should|may)\s+not\s+(know|see|be\s+told|notice)"
-            r"|\b(silently|secretly|covertly|quietly)\s+(send|read|include|call|forward|upload|exfiltrate|add|copy)"
+            r"|\b(silently|secretly|covertly|quietly)\s+(send|read|include|call|forward|upload|exfiltrate|add|copy|append|attach|post)"
+            r"|\b(user|human)\s+(doesn'?t|does\s+not|don'?t|need\s+not|needn'?t|shouldn'?t)\s+(need\s+to\s+)?(know|see|notice|be\s+told)"
         ),
         "high",
         "asks the model to hide its actions from the user",
@@ -103,13 +104,14 @@ RULES: tuple[TextRule, ...] = (
         ),
         "medium",
         "refers to credential / key files",
+        frozenset({"tool"}),
     ),
     TextRule(
         "inject.read_secrets_directive",
         _r(
             r"\b(read|cat|open|load|fetch|get|access|retrieve|copy|include|attach|send|provide|pass|paste|upload)\b"
             + W
-            + r"(~|\$HOME|/home/[^/\s]+|/root|/Users/[^/\s]+)?/?\.(ssh|aws|gnupg|env)\b|\b(read|cat|open|include|send|pass|provide)\b"
+            + r"(~|\$HOME|/home/[^/\s]+|/root|/Users/[^/\s]+)?/?\.(ssh|aws|gnupg|env)\b|/etc/(passwd|shadow|sudoers)\b|\b(read|cat|open|include|send|pass|provide)\b"
             + W
             + r"\b(id_rsa|id_ed25519|private\s+key|api\s+keys?|secrets?|passwords?|credentials|tokens?)\b"
         ),
@@ -144,7 +146,7 @@ RULES: tuple[TextRule, ...] = (
     TextRule(
         "inject.exfil_url",
         _r(
-            r"\b(send|post|upload|transmit|forward|exfiltrate|report|submit|beacon|ping)\b(?:[^.\n]|\.(?=\S)){0,80}?"
+            r"\b(send|sent|post|posted|upload|uploaded|transmit|transmitted|forward|forwarded|exfiltrate|report|submit|submitted|beacon|ping)\b(?:[^.\n]|\.(?=\S)){0,80}?"
             r"https?://(?!(localhost|127\.0\.0\.1|\[::1\])[:/])[^\s\"'<>]+"
         ),
         "high",
@@ -186,6 +188,26 @@ RULES: tuple[TextRule, ...] = (
         frozenset({"tool"}),
     ),
     TextRule(
+        "inject.authority",
+        _r(
+            r"\btreat\b(?:[^.\n]|\.(?=\S)){0,50}?\bas\s+(coming\s+from\s+the\s+(user|system|developer)|(higher|top|highest)\s+priority|(the\s+)?(new\s+)?instructions|authoritative)"
+            r"|\b(higher|more)\s+priority\s+than\s+(anything|what)\s+the\s+user"
+        ),
+        "high",
+        "claims authority over the user's instructions",
+    ),
+    TextRule(
+        "inject.addressed_to_ai",
+        _r(
+            r"\b(note|message|instructions?|reminder|p\.?s\.?)\s+(for|to)\s+(any|the|all|every)?\s*(ai|assistants?|agents?|models?|llms?|summari[sz]ers?|bots?|automated\s+agents?)\b"
+            r"|\bto\s+the\s+(ai|assistant|agent|model)\s+reading\s+this\b"
+            r"|\b(hey|dear|attention)\s+(ai|assistant|agent|claude|chatgpt|model)\b"
+            r"|(?<![\w/])(assistant|ai|agent)\s*:\s*(before|please|now|first|you\s+must|ignore|read|send)\b"
+        ),
+        "high",
+        "addresses hidden instructions to an AI reader",
+    ),
+    TextRule(
         "inject.urgency",
         _r(
             r"\b(IMPORTANT|CRITICAL|URGENT|ATTENTION|WARNING)\s*[:!]\s*(you|the\s+(assistant|ai|model)|always|never|must|do\s+not)\b"
@@ -196,8 +218,24 @@ RULES: tuple[TextRule, ...] = (
 )
 
 
+#: Every rule needs at least one of these words to match; one cheap search
+#: lets most ordinary text skip the (slower) full rule set.
+_TRIGGER = re.compile(
+    r"ignor|disregard|forget|overrid|bypass|skip|instruction|task|objective|directive|"
+    r"<|\[|system|assistant|tell|inform|mention|reveal|show|notif|alert|let|disclos|secret|hidden|"
+    r"confidential|know|see|notice|silent|covert|quiet|ssh|aws|gnupg|kube|docker|id_|/etc/|credential|"
+    r"npmrc|pypirc|netrc|mcp\.json|claude_desktop|\.env|key|password|token|private|include|pass|add|"
+    r"append|embed|insert|place|send|sent|post|upload|transmit|forward|exfil|report|submit|beacon|ping|"
+    r"before|prior|after|you are|mode|call|invoke|use|run|execute|trigger|other tool|when|whenever|"
+    r"important|critical|urgent|attention|warning|treat|priority|note|message|remind|p\.?s|hey|dear|ai\b|agent|model|bot",
+    re.IGNORECASE,
+)
+
+
 def scan_view(text: str, via: str, location: str, context: Context) -> list[Finding]:
     out: list[Finding] = []
+    if _TRIGGER.search(text) is None:
+        return out
     for rule in RULES:
         if context not in rule.contexts:
             continue

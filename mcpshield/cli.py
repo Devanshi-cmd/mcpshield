@@ -1,7 +1,6 @@
 """``mcpshield`` command-line interface.
 
-Commands that aren't built yet exist so the CLI surface is visible from day
-one; they exit with status 2 and name the milestone that implements them.
+Human-facing output goes to stderr; stdout carries data (or MCP traffic).
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal, NoReturn
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import typer
 from rich.console import Console
@@ -73,11 +72,6 @@ ConfigOpt = Annotated[
         show_default=True,
     ),
 ]
-
-
-def _not_yet(milestone: str) -> NoReturn:
-    err.print(f"[yellow]Not implemented yet; arrives in {milestone}.[/yellow]")
-    raise typer.Exit(code=2)
 
 
 def _load(path: Path) -> ShieldConfig:
@@ -703,15 +697,111 @@ def demo(
 
 
 @bench_app.command("detect")
-def bench_detect() -> None:
-    """Precision / recall / F1 per detector, rules-only vs rules + LLM."""
-    _not_yet("M9")
+def bench_detect(
+    llm: Annotated[
+        bool,
+        typer.Option("--llm", help="Also run rules + Claude Haiku 5.5 (needs ANTHROPIC_API_KEY)."),
+    ] = False,
+    model: Annotated[str, typer.Option(help="Classifier model.")] = "claude-haiku-5-5",
+    show_misses: Annotated[
+        bool, typer.Option("--misses", help="List missed and false-alarm item ids.")
+    ] = False,
+) -> None:
+    """Precision / recall / F1 per detector, rules-only vs rules + LLM (with the LLM cost)."""
+    import os
+
+    from mcpshield.bench.detect import run
+
+    classifier = None
+    if llm:
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            err.print("[red]error:[/red] --llm needs ANTHROPIC_API_KEY")
+            raise typer.Exit(code=2)
+        from mcpshield.llm.classifier import LLMClassifier
+
+        classifier = LLMClassifier.from_config(model, Path(".mcpshield/llm_cache.db"))
+    results = run(classifier)
+    table = Table(
+        title="Detection benchmark (positive = flagged suspicious or worse)", title_justify="left"
+    )
+    for col in ("detector", "mode", "split", "n", "precision", "recall", "F1", "TP", "FP", "FN"):
+        table.add_column(
+            col, justify="right" if col not in ("detector", "mode", "split") else "left"
+        )
+    for r in results:
+        s = r.scores
+        split = "[b]test (held out)[/b]" if r.split == "test" else r.split
+        table.add_row(
+            r.detector,
+            r.mode,
+            split,
+            str(s.n),
+            f"{s.precision:.2f}",
+            f"{s.recall:.2f}",
+            f"{s.f1:.2f}",
+            str(s.tp),
+            str(s.fp),
+            str(s.fn),
+        )
+    out.print(table)
+    if show_misses:
+        for r in results:
+            if r.split == "all" and (r.scores.misses or r.scores.false_alarms):
+                out.print(
+                    f"{r.detector} [{r.mode}] missed: {r.scores.misses}  "
+                    f"false alarms: {r.scores.false_alarms}"
+                )
+    if classifier is not None:
+        u = classifier.usage
+        out.print(
+            f"LLM: {u.calls} calls ({u.cache_hits} cache hits, {u.errors} errors), "
+            f"{u.input_tokens:,} in + {u.output_tokens:,} out tokens = ${u.cost(model):.4f}"
+        )
 
 
 @bench_app.command("latency")
-def bench_latency() -> None:
+def bench_latency(
+    calls: Annotated[int, typer.Option(help="Sequential calls per measurement.")] = 300,
+    duration: Annotated[float, typer.Option(help="Seconds per throughput run.")] = 3.0,
+    as_json: Annotated[bool, typer.Option("--json")] = False,
+) -> None:
     """Gateway overhead (p50/p95/p99) and throughput, detectors on vs off."""
-    _not_yet("M9")
+    import json
+
+    import anyio
+
+    from mcpshield.bench.latency import run, summarise
+
+    logging_off()
+    with err.status("Measuring..."):
+        report = anyio.run(lambda: run(n=calls, duration_s=duration))
+    if as_json:
+        out.print_json(json.dumps(summarise(report)))
+        return
+    table = Table(title="tools/call latency (LLM layer off)", title_justify="left")
+    for col in ("path", "p50 ms", "p95 ms", "p99 ms", "overhead p50 ms"):
+        table.add_column(col, justify="right" if col != "path" else "left")
+    for label, st in report.rows:
+        table.add_row(
+            label,
+            f"{st.p50:.2f}",
+            f"{st.pct(95):.2f}",
+            f"{st.pct(99):.2f}",
+            f"{st.p50 - report.baseline_p50:+.2f}",
+        )
+    out.print(table)
+    t2 = Table(title="Throughput (concurrent sessions)", title_justify="left")
+    for col in ("detectors", "sessions", "calls/s"):
+        t2.add_column(col, justify="right")
+    for det, sess, rps in report.throughput:
+        t2.add_row(det, str(sess), f"{rps:.0f}")
+    out.print(t2)
+
+
+def logging_off() -> None:
+    import logging
+
+    logging.getLogger().setLevel(logging.ERROR)
 
 
 if __name__ == "__main__":  # pragma: no cover

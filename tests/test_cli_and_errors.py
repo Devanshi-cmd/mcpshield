@@ -34,9 +34,10 @@ def test_config_check_invalid(tmp_path: Path) -> None:
     assert result.exit_code == 1
 
 
-def test_stub_commands_exit_2() -> None:
-    result = runner.invoke(app, ["bench", "detect"])
+def test_demo_without_api_key_exits_2() -> None:
+    result = runner.invoke(app, ["demo"], env={"ANTHROPIC_API_KEY": ""})
     assert result.exit_code == 2
+    assert "ANTHROPIC_API_KEY" in result.output
 
 
 def test_keys_new_prints_key_once_and_hash() -> None:

@@ -226,7 +226,9 @@ class DetectionEngine:
     def check_result(self, result: dict[str, Any]) -> tuple[Report, Report]:
         """(injection report, DLP report) for a result."""
         inj = scan_result(result)
-        if self.classifier is not None:
+        # The LLM second opinion runs on borderline results only (latency and cost);
+        # tool definitions, which are few and cached, always get one.
+        if self.classifier is not None and inj.verdict == Verdict.suspicious:
             inj = inj + self.classifier.review_result(result, inj)
         texts = {
             k: result[k]

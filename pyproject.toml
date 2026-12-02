@@ -65,6 +65,8 @@ ignore = [
 "mcpshield/detect/normalize.py" = ["E501", "RUF001", "RUF002", "RUF003"]  # the homoglyph table
 "mcpshield/store.py" = ["E501"]   # SQL strings
 "mcpshield/dashboard/app.py" = ["E501"]  # SQL strings, highlight regex
+"mcpshield/bench/**" = ["E501"]
+"bench/**" = ["E501", "RUF001", "S"]
 
 [tool.mypy]
 python_version = "3.12"

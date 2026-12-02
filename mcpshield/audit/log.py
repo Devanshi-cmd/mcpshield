@@ -129,6 +129,10 @@ class AuditLog:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA busy_timeout=15000")
+            # WAL + NORMAL: a commit survives an application crash without an
+            # fsync per record; only an OS crash / power loss can drop the last
+            # few records (and the hash chain still verifies). See THREAT_MODEL.md.
+            self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(_SCHEMA)
 
     def close(self) -> None:

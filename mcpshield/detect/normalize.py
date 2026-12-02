@@ -162,6 +162,10 @@ def fold(text: str) -> tuple[str, dict[str, int], str, int]:
 
     Returns (folded text, hidden-char counts, tag-decoded text, homoglyph count).
     """
+    if text.isascii():
+        # Fast path (the common case): ASCII has no invisible, bidi or tag
+        # characters, NFKC leaves it unchanged and there are no homoglyphs.
+        return text, {}, "", 0
     hidden: dict[str, int] = {}
     tags: list[str] = []
     kept: list[str] = []

@@ -54,7 +54,11 @@ def result_texts(result: dict[str, Any]) -> Iterator[tuple[str, str]]:
 def scan_result(result: dict[str, Any]) -> Report:
     findings: list[Finding] = []
     seen: set[tuple[str, str]] = set()
+    scanned: set[str] = set()
     for loc, text in result_texts(result):
+        if text in scanned:  # e.g. the same text in content and structuredContent
+            continue
+        scanned.add(text)
         found, _ = scan_text(text, loc, "result")
         for f in found:
             key = (f.rule_id, f.evidence[0].via if f.evidence else "")

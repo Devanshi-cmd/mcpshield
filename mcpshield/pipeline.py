@@ -107,7 +107,19 @@ class Pipeline(Hooks):
     def from_config(cls, config: ShieldConfig) -> Pipeline:
         store = StateStore(config.state.db_path)
         audit = AuditLog(config.audit.db_path, payloads=config.audit.payloads)
-        return cls(config, policy=PolicyHolder(config.policy.file), store=store, audit=audit)
+        classifier = None
+        if config.llm.enabled:
+            from mcpshield.llm.classifier import LLMClassifier
+
+            classifier = LLMClassifier.from_config(config.llm.model, config.llm.cache_path)
+        detection = DetectionEngine(config.detect, store, classifier=classifier)
+        return cls(
+            config,
+            policy=PolicyHolder(config.policy.file),
+            store=store,
+            audit=audit,
+            detection=detection,
+        )
 
     def attach(self, gateway: Any) -> None:
         self.gateway = gateway
@@ -419,7 +431,11 @@ class Pipeline(Hooks):
         had_secrets = False
         if self.detecting and result.get("resultType") != "input_required":
             try:
-                result, had_secrets = self._detect_after(ctx, target, result)
+                # in a worker thread: regexes over large results (and the optional
+                # LLM call) must not stall the event loop
+                result, had_secrets = await anyio.to_thread.run_sync(
+                    self._detect_after, ctx, target, result
+                )
             except ShieldError:
                 raise
             except Exception:
