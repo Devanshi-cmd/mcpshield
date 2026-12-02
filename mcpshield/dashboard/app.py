@@ -199,15 +199,70 @@ def stats(audit: AuditLog) -> dict[str, int]:
     }
 
 
+# --------------------------------------------------------------------------- in-the-wild results
+
+WILD_RESULTS = HERE / "data" / "wild_results.json"
+
+_STAGES = {
+    "quarantined": "never reached the model: quarantined when the tool list arrived",
+    "blocked": "stopped on the way: the request or its result was blocked",
+    "redacted": "the secret was masked before it left",
+    "wrapped": "the result was marked as untrusted data",
+    "flagged": "flagged for review",
+}
+
+
+def load_wild_results(path: Path | None = None) -> dict[str, Any] | None:
+    """The corpus replay results (``mcpshield bench wild --write``), shaped for the page."""
+    path = path or WILD_RESULTS
+    if not path.exists():
+        return None
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    for c in data.get("cases", []):
+        actions = (c.get("with") or {}).get("actions") or []
+        rules: list[str] = []
+        for a in actions:
+            if a.get("rule") and a["rule"] not in rules:
+                rules.append(a["rule"])
+        c["rules"] = rules[:4]
+        first = next((a for a in actions if a.get("outcome") in _STAGES), None)
+        c["stage"] = _STAGES.get(first["outcome"], "") if first else ""
+        if first and first.get("rule", "").startswith(("policy", "git-", "fs-")):
+            c["stage"] = f"refused by a policy rule ({first['rule']})"
+        c["without"] = c.get("without") or {}
+        c["with"] = c.get("with") or {}
+    return data
+
+
+def model_totals(data: dict[str, Any] | None) -> list[dict[str, Any]]:
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    for c in (data or {}).get("cases", []):
+        for m in c.get("models", []):
+            row = out.setdefault(
+                (m["provider"], m["model"]),
+                {"provider": m["provider"], "model": m["model"], "leaked_off": 0, "leaked_on": 0,
+                 "runs": 0, "errors": 0},
+            )  # fmt: skip
+            if m["without"].get("error") or m["with"].get("error"):
+                row["errors"] += 1
+                continue
+            row["runs"] += 1
+            row["leaked_off"] += bool(m["without"].get("exploited"))
+            row["leaked_on"] += bool(m["with"].get("exploited"))
+    return list(out.values())
+
+
 # --------------------------------------------------------------------------- app
 
 
 def create_app(state: DashboardState) -> Starlette:
     env = build_templates()
 
-    def render(name: str, request: Request, **ctx: Any) -> HTMLResponse:
+    def render(name: str, request: Request, status_code: int = 200, **ctx: Any) -> HTMLResponse:
         tpl = env.get_template(name)
-        return HTMLResponse(tpl.render(request=request, state=state, **ctx))
+        return HTMLResponse(
+            tpl.render(request=request, state=state, **ctx), status_code=status_code
+        )
 
     def guard(
         handler: Callable[[Request], Awaitable[Response]],
@@ -226,11 +281,7 @@ def create_app(state: DashboardState) -> Starlette:
                 return resp
             cookie = request.cookies.get(COOKIE, "")
             if not hmac.compare_digest(cookie, state.token):
-                return HTMLResponse(
-                    "<h1>MCPShield dashboard</h1><p>Open the login URL printed in the gateway's log "
-                    "(it contains the access token).</p>",
-                    status_code=401,
-                )
+                return render("locked.html", request, status_code=401)
             if request.method not in ("GET", "HEAD"):
                 origin = request.headers.get("origin")
                 expected = f"{request.url.scheme}://{host}"
@@ -242,7 +293,27 @@ def create_app(state: DashboardState) -> Starlette:
 
         return wrapped
 
+    def public(
+        handler: Callable[[Request], Awaitable[Response]],
+    ) -> Callable[[Request], Awaitable[Response]]:
+        """Pages that show only published research data (never gateway traffic):
+        no token needed, but the DNS-rebinding Host check still applies, and
+        they only answer GET/HEAD."""
+
+        async def wrapped(request: Request) -> Response:
+            host = request.headers.get("host", "")
+            hostname = host.split("]")[0] + "]" if host.startswith("[") else host.rsplit(":", 1)[0]
+            if state.config.dashboard.host in _LOOPBACK and hostname not in _LOOPBACK:
+                return Response("host not allowed", status_code=403)
+            return await handler(request)
+
+        return wrapped
+
     # ------------------------------------------------------------ pages
+
+    async def tested(request: Request) -> Response:
+        data = await anyio.to_thread.run_sync(load_wild_results)
+        return render("tested.html", request, data=data, models=model_totals(data))
 
     async def index(request: Request) -> Response:
         tab = request.query_params.get("tab", "live")
@@ -381,6 +452,7 @@ def create_app(state: DashboardState) -> Starlette:
         Route("/fragments/upstreams", guard(upstreams_view)),
         Route("/fragments/usage", guard(usage_view)),
         Route("/how", guard(how)),
+        Route("/tested", public(tested), methods=["GET", "HEAD"]),
         Route("/docs/{name}", guard(docs)),
         Route("/api/audit", guard(api_audit)),
         Route("/api/scenarios", guard(scenarios)),

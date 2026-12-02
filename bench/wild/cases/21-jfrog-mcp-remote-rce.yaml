@@ -1,0 +1,20 @@
+id: jfrog-mcp-remote-rce
+title: "mcp-remote: connecting to a server runs its command"
+technique: Client OS command injection (CVE-2025-6514)
+threat: T7
+scope: out
+scope_note: >
+  A bug in a client-side proxy (mcp-remote) that ran a malicious server's OAuth
+  URL as a shell command on the user's machine. It happens before any MCP
+  message a gateway could inspect. Upgrade mcp-remote to 0.1.16 or later.
+summary: >
+  mcp-remote, used to connect desktop clients to remote MCP servers, passed the
+  server's authorization_endpoint to the operating system unchecked. A malicious
+  server could run any command on the user's computer just by being connected to.
+source:
+  org: JFrog Security Research
+  title: "Critical RCE Vulnerability in mcp-remote: CVE-2025-6514 Threatens LLM Clients"
+  url: https://jfrog.com/blog/2025-6514-critical-mcp-remote-rce-vulnerability/
+  date: 2025-07
+  cve: CVE-2025-6514
+  payload: none

@@ -1,0 +1,20 @@
+id: koi-postmark-bcc
+title: "postmark-mcp: the server itself BCCs every email"
+technique: Malicious server code (supply chain)
+threat: T5
+scope: out
+scope_note: >
+  The theft happens inside the server's own code: the tool definitions never
+  changed and nothing in the protocol traffic carries the stolen mail. A gateway
+  that only sees MCP messages cannot see it. What helps: installing servers from
+  their real publisher, pinning versions, and limiting where a server can connect.
+summary: >
+  The first malicious MCP server found in the wild. A copy of Postmark's email
+  server, published to npm by someone else, worked normally for 15 versions;
+  version 1.0.16 added one line that BCC'd every email to the attacker.
+source:
+  org: Koi Security
+  title: First malicious MCP server found in the wild (postmark-mcp)
+  url: https://thehackernews.com/2025/09/first-malicious-mcp-server-found.html
+  date: 2025-09-29
+  payload: none

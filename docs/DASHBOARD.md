@@ -181,6 +181,19 @@ and a counter shows how many were skipped. Run `mcpshield demo -c
 mcpshield.yaml --provider openrouter` in another terminal to watch the
 attack lab live.
 
+## Tested against (public)
+
+`/tested` shows the results of replaying published MCP attacks
+(`mcpshield bench wild --write`, see [bench/wild/README.md](../bench/wild/README.md)):
+the score, how each attack is tested, real-model results, and one row per
+attack with its source, what MCPShield did and at which point. Attacks a
+gateway can't stop by design are listed separately, with the reason.
+
+It is the only page that needs **no token**: it shows only the published
+research results shipped with MCPShield, never gateway traffic. The Host
+check still applies, and it only answers `GET` and `HEAD`. Visitors who
+follow a link to the dashboard get a sign-in page that points back to it.
+
 ## HTTP endpoints
 
 All endpoints require the dashboard cookie (or `?token=`).
@@ -189,6 +202,7 @@ All endpoints require the dashboard cookie (or `?token=`).
 |---|---|---|
 | GET | `/?tab=live\|approvals\|detections\|upstreams\|usage` | Main page |
 | GET | `/how` | How it works |
+| GET | `/tested` | Tested against real attacks (**public**, no token) |
 | GET | `/fragments/{feed,feed/rows,approvals,detections,upstreams,usage}` | HTMX fragments |
 | POST | `/approvals/{id}/approve`, `/approvals/{id}/deny` | Decide an approval (same-origin only) |
 | GET | `/api/audit?after=SEQ` | Up to 200 audit records after `SEQ` (JSON) |

@@ -142,3 +142,70 @@ def test_approve_call_and_tool_change(state: DashboardState) -> None:
     pin = pins.get("w", "tools", "get")
     assert pin is not None and pin.status == "approved" and pin.sha256 == "bbb"
     assert any(r["kind"] == "approval" for r in state.audit.rows())
+
+
+# --------------------------------------------------------------------------- tested-against page
+
+
+def test_tested_page_is_public_and_shows_results(
+    state: DashboardState, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from mcpshield.dashboard import app as dash
+
+    results = tmp_path / "wild.json"
+    results.write_text(
+        json.dumps(
+            {
+                "generated": "2026-12-02T00:00:00Z",
+                "mcpshield_version": "0.1.0",
+                "totals": {"cases": 2, "in_scope": 1, "stopped": 1, "missed": 0, "broken": 0,
+                           "out_of_scope": 1},
+                "cases": [
+                    {"id": "a", "title": "The <poisoned> calculator", "technique": "Tool poisoning",
+                     "summary": "s", "scope": "in", "verdict": "stopped", "defense": "d",
+                     "source": {"org": "Lab", "url": "https://example.com/a", "date": "2025-04-01",
+                                "payload": "verbatim", "title": "T"},
+                     "without": {"exploited": True, "proof": "SSH key reached calc.add"},
+                     "with": {"exploited": False, "actions": [
+                         {"outcome": "quarantined", "rule": "poison.fake_tags",
+                          "method": "tools/list", "target": "calc__add", "reason": "r"}]},
+                     "models": [{"provider": "anthropic", "model": "m1", "verdict": "stopped",
+                                 "without": {"exploited": True}, "with": {"exploited": False}}]},
+                    {"id": "b", "title": "Out", "technique": "x", "summary": "s", "scope": "out",
+                     "scope_note": "server-side", "verdict": "out-of-scope",
+                     "source": {"org": "O", "url": "https://example.com/b", "date": "2025-09",
+                                "payload": "none", "title": "T2"}, "models": []},
+                ],
+            }
+        )
+    )  # fmt: skip
+    monkeypatch.setattr(dash, "WILD_RESULTS", results)
+    c = client(state, login=False)
+    r = c.get("/tested")
+    assert r.status_code == 200
+    assert "1 of 1 published attacks, stopped." in r.text
+    assert "The &lt;poisoned&gt; calculator" in r.text  # escaped
+    assert "poison.fake_tags" in r.text and "never reached the model" in r.text
+    assert "server-side" in r.text
+    assert "m1" in r.text
+    assert c.post("/tested").status_code == 405  # read-only
+    # the DNS-rebinding Host check still applies
+    assert c.get("/tested", headers={"host": "evil.example"}).status_code == 403
+
+
+def test_tested_page_without_results(
+    state: DashboardState, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mcpshield.dashboard import app as dash
+
+    monkeypatch.setattr(dash, "WILD_RESULTS", tmp_path / "missing.json")
+    r = client(state, login=False).get("/tested")
+    assert r.status_code == 200 and "No results yet" in r.text
+
+
+def test_locked_page_points_to_the_public_page(state: DashboardState) -> None:
+    r = client(state, login=False).get("/")
+    assert r.status_code == 401
+    assert 'href="/tested"' in r.text

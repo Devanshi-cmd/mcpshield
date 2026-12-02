@@ -291,6 +291,10 @@ class InjectionConfig(_Strict):
     #: What to do with a tool result that contains instructions for the model.
     on_malicious: Literal["block", "wrap", "flag"] = "block"
     on_suspicious: Literal["block", "wrap", "flag"] = "wrap"
+    #: Remove terminal escape codes (ANSI colours, cursor moves, OSC 8 links)
+    #: from tool results and listed definitions, so what the model reads and
+    #: what a person sees in a terminal are the same text.
+    strip_terminal_escapes: bool = True
 
 
 class DlpConfig(_Strict):

@@ -76,6 +76,36 @@ rules:
       tools: ["memory__*"]
     action: allow
 
+  # ---------------------------------------------------------------- git
+  # CVE-2025-68144 (Cyata, 2025): mcp-server-git passed refs straight to git, so
+  # a value starting with "-" became an option (--output=<file> overwrites any
+  # file). Refuse option-like values in every argument that names a ref.
+  - id: git-no-flag-target
+    match: {tools: ["git__*"]}
+    when: {target: {regex: '^\s*-'}}
+    action: deny
+    reason: "argument looks like a command-line option"
+  - id: git-no-flag-revision
+    match: {tools: ["git__*"]}
+    when: {revision: {regex: '^\s*-'}}
+    action: deny
+    reason: "argument looks like a command-line option"
+  - id: git-no-flag-branch
+    match: {tools: ["git__*"]}
+    when: {branch_name: {regex: '^\s*-'}}
+    action: deny
+    reason: "argument looks like a command-line option"
+  - id: git-no-flag-base-branch
+    match: {tools: ["git__*"]}
+    when: {base_branch: {regex: '^\s*-'}}
+    action: deny
+    reason: "argument looks like a command-line option"
+  - id: git-no-flag-start-point
+    match: {tools: ["git__*"]}
+    when: {start_point: {regex: '^\s*-'}}
+    action: deny
+    reason: "argument looks like a command-line option"
+
   # ---------------------------------------------------------------- examples
   - id: db-read-only
     description: (example) SQL must not modify data, and result sizes are capped.

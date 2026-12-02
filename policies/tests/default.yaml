@@ -70,3 +70,11 @@ requests:
     tool: mail__send_email
     at: "2026-12-02T10:00:00+00:00"
     expect: deny
+  - name: git option smuggled in as a ref (CVE-2025-68144)
+    tool: git__git_diff
+    arguments: { repo_path: /srv/repo, target: "--output=/home/me/.bashrc" }
+    expect: deny
+  - name: git branch that is really an option
+    tool: git__git_checkout
+    arguments: { repo_path: /srv/repo, branch_name: " -f" }
+    expect: deny

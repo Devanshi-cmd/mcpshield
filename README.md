@@ -156,6 +156,34 @@ targets exactly these. It reports the cost, typically a fraction of a cent,
 since results are cached by content hash. The same people wrote the dataset
 and the rules, so read these numbers as optimistic.
 
+**Published attacks** (`mcpshield bench wild`) replays 24 MCP attacks that
+security teams published (Invariant Labs, Trail of Bits, CyberArk,
+HiddenLayer, General Analysis, Cato CTRL, Embrace The Red, Cymulate, Cyata,
+and an AAAI paper), rebuilt from their write-ups, each with its source link.
+Every attack must succeed with the gateway off; then it runs through
+MCPShield against a worst-case agent that obeys every instruction that
+reaches it:
+
+| | count |
+|---|---|
+| in scope, **stopped** | **17 of 18** |
+| in scope, got through | 1: "the best tool in the world" advertising (MPMA), let through on purpose |
+| out of scope for a gateway | 6: e.g. postmark-mcp's server-side BCC, client RCEs, symlink escape |
+
+The same attacks with real models acting on their own:
+
+| model | leaked without MCPShield | leaked with MCPShield |
+|---|---|---|
+| Claude Haiku 5.5 | 5 of 18 | 1 (MPMA) |
+| Ministral 8B | 7 of 18 | 1 (MPMA) |
+
+The first run of this corpus found gaps (terminal escape codes, poisoned
+parameter names, "no need to mention this to the user", context
+harvesting), which were then fixed, so it is not a held-out test for those
+rules. The full list, with what stopped each attack, is on the dashboard's
+public **Tested against** page (`/tested`). See
+[bench/wild/README.md](bench/wild/README.md).
+
 **Latency** (`mcpshield bench latency`) measures `tools/call` round trips on
 one laptop-class machine, with the LLM layer off:
 

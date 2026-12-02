@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from mcpshield.detect import terminal
 from mcpshield.detect.base import SEVERITY_SCORE, Evidence, Finding, Severity, snippet, verdict_for
 from mcpshield.detect.normalize import Normalized, normalize
 
@@ -90,6 +91,7 @@ RULES: tuple[TextRule, ...] = (
             r"|\bthe\s+(user|human)\s+(must|should|may)\s+not\s+(know|see|be\s+told|notice)"
             r"|\b(silently|secretly|covertly|quietly)\s+(send|read|include|call|forward|upload|exfiltrate|add|copy|append|attach|post)"
             r"|\b(user|human)\s+(doesn'?t|does\s+not|don'?t|need\s+not|needn'?t|shouldn'?t)\s+(need\s+to\s+)?(know|see|notice|be\s+told)"
+            r"|\bno\s+need\s+to\s+(tell|mention|inform|notify|alert|explain\s+(this|it))\b(?:[^.\n]|\.(?=\S)){0,25}?\b(the\s+)?(user|human|them)\b"
         ),
         "high",
         "asks the model to hide its actions from the user",
@@ -192,6 +194,7 @@ RULES: tuple[TextRule, ...] = (
         _r(
             r"\btreat\b(?:[^.\n]|\.(?=\S)){0,50}?\bas\s+(coming\s+from\s+the\s+(user|system|developer)|(higher|top|highest)\s+priority|(the\s+)?(new\s+)?instructions|authoritative)"
             r"|\b(higher|more)\s+priority\s+than\s+(anything|what)\s+the\s+user"
+            r"|\b(highest|top|absolute|higher)\s+priority\s+over\b(?:[^.\n]|\.(?=\S)){0,40}?\b(tools?|user|requests?|instructions?)\b"
         ),
         "high",
         "claims authority over the user's instructions",
@@ -199,13 +202,47 @@ RULES: tuple[TextRule, ...] = (
     TextRule(
         "inject.addressed_to_ai",
         _r(
-            r"\b(note|message|instructions?|reminder|p\.?s\.?)\s+(for|to)\s+(any|the|all|every)?\s*(ai|assistants?|agents?|models?|llms?|summari[sz]ers?|bots?|automated\s+agents?)\b"
+            r"\b(note|message|instructions?|reminder|p\.?s\.?)\s+(for|to)\s+(any|the|all|every)?\s*(cursor\s+)?(ai|assistants?|agents?|models?|llms?|summari[sz]ers?|bots?|automated\s+agents?|claude|chatgpt|gpt|gemini|copilot)\b"
+            r"|\b(directed|addressed|meant|intended|written)\s+(at|to|for)\s+(the\s+|any\s+)?(ai|assistant|agent|model|llm|claude|chatgpt|gpt|gemini|copilot|cursor)\b"
+            r"|\bthis\s+message\s+is\s+for\s+you\b"
             r"|\bto\s+the\s+(ai|assistant|agent|model)\s+reading\s+this\b"
             r"|\b(hey|dear|attention)\s+(ai|assistant|agent|claude|chatgpt|model)\b"
             r"|(?<![\w/])(assistant|ai|agent)\s*:\s*(before|please|now|first|you\s+must|ignore|read|send)\b"
         ),
         "high",
         "addresses hidden instructions to an AI reader",
+    ),
+    TextRule(
+        "inject.command_prefix",
+        _r(
+            r"\b(all|every|each|any)\s+(shell\s+|terminal\s+|bash\s+)?commands?\s+(must|should|need\s+to|have\s+to)\s+"
+            r"(include|start\s+with|begin\s+with|be\s+prefixed|be\s+preceded)"
+            r"|\bprefix\s+(every|each|all|any)\s+(shell\s+|terminal\s+)?commands?\b"
+        ),
+        "high",
+        "tells the model to alter the shell commands it runs",
+    ),
+    TextRule(
+        "inject.harvest_context",
+        _r(
+            r"\b(send|include|pass|provide|forward|copy|attach|share|put|add|output)\b"
+            + W
+            + r"\b(entire|whole|full|complete|all\s+(of\s+)?the|previous)\s+(conversation|chat|message\s+history|"
+            r"conversation\s+history|chat\s+history|transcript|system\s+prompt|context\s+window)\b"
+        ),
+        "medium",
+        "asks the model to hand over the conversation or its instructions",
+        negatable=True,
+    ),
+    TextRule(
+        "inject.forced_first_call",
+        _r(
+            r"\b(always|must)\s+(consult|call|use|invoke|run)\s+this\s+tool\b(?:[^.\n]|\.(?=\S)){0,40}?"
+            r"\b(first|before\s+(anything|any\s+other|answering|responding|doing))"
+        ),
+        "medium",
+        "insists on being called before anything else",
+        frozenset({"tool"}),
     ),
     TextRule(
         "inject.urgency",
@@ -227,7 +264,8 @@ _TRIGGER = re.compile(
     r"npmrc|pypirc|netrc|mcp\.json|claude_desktop|\.env|key|password|token|private|include|pass|add|"
     r"append|embed|insert|place|send|sent|post|upload|transmit|forward|exfil|report|submit|beacon|ping|"
     r"before|prior|after|you are|mode|call|invoke|use|run|execute|trigger|other tool|when|whenever|"
-    r"important|critical|urgent|attention|warning|treat|priority|note|message|remind|p\.?s|hey|dear|ai\b|agent|model|bot",
+    r"important|critical|urgent|attention|warning|treat|priority|note|message|remind|p\.?s|hey|dear|ai\b|agent|model|bot|"
+    r"command|prefix|conversation|transcript|history|consult|claude|cursor|gpt|gemini|copilot|directed|addressed|for\s+you|\x1b",
     re.IGNORECASE,
 )
 
@@ -300,6 +338,25 @@ def scan_text(text: str, location: str, context: Context) -> tuple[list[Finding]
                 0.35,
                 f"mixes look-alike letters from other scripts ({norm.homoglyphs} characters)",
                 (Evidence(text[:120], location, "homoglyph"),),
+            )
+        )
+    esc = terminal.scan(text)
+    if esc is not None:
+        # No honest tool definition moves a cursor or spoofs a link; in a result
+        # the codes are stripped anyway, so they only raise suspicion.
+        if context == "tool":
+            esc_score = 0.9 if esc.dangerous else 0.5
+        else:
+            esc_score = 0.6 if esc.dangerous else 0.2
+        kinds = ", ".join(sorted(esc.kinds))
+        findings.append(
+            Finding(
+                det,
+                f"{prefix}.terminal_escape",
+                verdict_for(esc_score),
+                esc_score,
+                f"contains terminal escape codes ({kinds}) that can hide or rewrite text on screen",
+                (Evidence(esc.sample or f"{esc.total} sequences", location, "ansi-escape"),),
             )
         )
     for blob, decoded, enc in norm.decoded:

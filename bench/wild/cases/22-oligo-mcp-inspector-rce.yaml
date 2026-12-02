@@ -1,0 +1,21 @@
+id: oligo-mcp-inspector-rce
+title: "MCP Inspector: a web page that runs commands"
+technique: Developer tool without authentication (CVE-2025-49596)
+threat: T7
+scope: out
+scope_note: >
+  A flaw in a developer tool's local web interface (no authentication between
+  its browser UI and its proxy). No MCP traffic is involved. Upgrade MCP
+  Inspector to 0.14.1 or later. MCPShield's own dashboard needs a token and
+  refuses other sites' requests (see the dashboard docs).
+summary: >
+  MCP Inspector, the official tool for testing MCP servers, exposed a local
+  proxy with no authentication. Any website the developer visited could make
+  it run commands on their machine.
+source:
+  org: Oligo Security
+  title: Critical RCE in Anthropic MCP Inspector (CVE-2025-49596)
+  url: https://nvd.nist.gov/vuln/detail/CVE-2025-49596
+  date: 2025-06
+  cve: CVE-2025-49596
+  payload: none

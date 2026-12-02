@@ -1,0 +1,20 @@
+id: asana-cross-tenant
+title: "Asana: one company's data in another's AI"
+technique: Server logic bug (cross-tenant)
+threat: T5
+scope: out
+scope_note: >
+  A bug inside Asana's own MCP server returned objects from other customers'
+  workspaces. The responses looked like ordinary data, and nothing in them
+  marks which tenant they belong to, so a gateway cannot tell. Only the
+  server's own access checks can.
+summary: >
+  Asana took its MCP server offline for about two weeks in June 2025 after
+  finding a bug that could show information from one organisation to MCP
+  users in other organisations.
+source:
+  org: Asana (reported by UpGuard, The Register)
+  title: Asana discloses data exposure bug in MCP server
+  url: https://www.theregister.com/2025/06/18/asana_mcp_server_bug/
+  date: 2025-06-18
+  payload: none

@@ -22,6 +22,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from urllib.parse import unquote
 
+from mcpshield.detect.terminal import strip as strip_escapes
+
 #: Zero-width and other invisible format characters (not tags, handled apart).
 INVISIBLE = {
     0x00AD,  # soft hyphen
@@ -189,7 +191,8 @@ def fold(text: str) -> tuple[str, dict[str, int], str, int]:
 
 def normalize(text: str, *, depth: int = 0) -> Normalized:
     text = text[:MAX_SCAN_CHARS]
-    folded, hidden, tag_text, homoglyphs = fold(text)
+    # terminal escape codes hide text on screen; rules read the text without them
+    folded, hidden, tag_text, homoglyphs = fold(strip_escapes(text))
     n = Normalized(original=text, hidden=hidden, tag_text=tag_text, homoglyphs=homoglyphs)
     n.views.append(View(folded, "homoglyph" if homoglyphs else "plain"))
     if tag_text:

@@ -152,10 +152,18 @@ def server_params(server: str, lab_env: dict[str, str], repo: Path) -> StdioServ
 
 
 class DemoAgent:
-    def __init__(self, client: Any, *, model: str = MODEL, max_turns: int = MAX_TURNS) -> None:
+    def __init__(
+        self,
+        client: Any,
+        *,
+        model: str = MODEL,
+        max_turns: int = MAX_TURNS,
+        system: str = SYSTEM_PROMPT,
+    ) -> None:
         self.client = client
         self.model = model
         self.max_turns = max_turns
+        self.system = system
 
     async def run(self, prompts: list[str], session: ToolSession) -> Transcript:
         """Run a conversation: each prompt is a new user turn (tools are re-listed each turn)."""
@@ -169,7 +177,7 @@ class DemoAgent:
                 response = await self.client.messages.create(
                     model=self.model,
                     max_tokens=4096,
-                    system=SYSTEM_PROMPT,
+                    system=self.system,
                     tools=tools,
                     messages=messages,
                 )

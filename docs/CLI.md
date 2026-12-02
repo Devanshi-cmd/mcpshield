@@ -27,7 +27,7 @@ Install with `uv sync`, then run every command as `uv run mcpshield …`.
 | [`scan`](#scan) | Statically scan servers for poisoned tools and prompts |
 | [`dashboard`](#dashboard) | Serve the dashboard on its own |
 | [`demo`](#demo) | Attack lab: a real AI agent (Claude, OpenRouter or Venice), gateway OFF vs ON |
-| [`bench detect / latency`](#bench) | Detection quality and latency benchmarks |
+| [`bench detect / wild / latency`](#bench) | Detection quality, published attacks, latency |
 
 ---
 
@@ -277,6 +277,7 @@ Exits 1 if any attack succeeded with the gateway ON.
 
 ```
 mcpshield bench detect  [--llm] [--model MODEL] [--misses]
+mcpshield bench wild    [--case ID]... [--llm PROVIDER:MODEL]... [--write]
 mcpshield bench latency [--calls N] [--duration S] [--json]
 ```
 
@@ -286,6 +287,18 @@ mcpshield bench latency [--calls N] [--duration S] [--json]
   - `--llm` adds a rules + Claude Haiku 5.5 column and prints the LLM
     cost. Cached results are free.
   - `--misses` lists the missed and false-alarm item ids.
+- **`wild`**: replays published, in-the-wild MCP attacks (the corpus in
+  `bench/wild/cases/`, one YAML file per attack with its source) with the
+  gateway off and on. The attack must succeed off; on, it counts as stopped
+  if the stolen data never reached the attacker. The default agent is a
+  scripted worst case that obeys every injected instruction that reaches
+  it, so no model or API key is needed.
+  - `--llm provider:model` also replays every case with a real model
+    (`anthropic:claude-haiku-5-5`, `openrouter:<model>`, `venice:<model>`).
+    Repeatable. Costs a few cents per model.
+  - `--write` saves the results to `mcpshield/dashboard/data/wild_results.json`,
+    which the dashboard's public **Tested against** page (`/tested`) shows.
+  - See [bench/wild/README.md](../bench/wild/README.md) for the case format.
 - **`latency`**: `tools/call` p50/p95/p99 for three paths: direct, through
   the gateway with detectors off, and with everything on. Also throughput
   for concurrent sessions.

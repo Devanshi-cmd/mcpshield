@@ -25,7 +25,7 @@ import anyio
 
 from mcpshield.audit.log import AuditLog
 from mcpshield.config import ShieldConfig
-from mcpshield.detect import dlp
+from mcpshield.detect import dlp, terminal
 from mcpshield.detect.base import Finding, Report, Verdict
 from mcpshield.detect.engine import DetectionEngine
 from mcpshield.detect.normalize import fold
@@ -59,6 +59,15 @@ _BLOCK_KINDS = {
     "internal_fail_closed",
     "unauthenticated",
 }
+
+
+def _strip_escapes(result: JSONObject) -> JSONObject:
+    """Terminal escape codes out of every model-visible string of a result."""
+    out = dict(result)
+    for key in ("content", "structuredContent", "contents", "messages"):
+        if key in out:
+            out[key] = map_strings(out[key], terminal.strip)
+    return out
 
 
 def policy_target(method: str, upstream: str, name: str) -> str:
@@ -246,9 +255,10 @@ class Pipeline(Hooks):
         except Exception:
             log.exception("tool review failed; hiding the list (fail closed)")
             return {u: [] for u in per_upstream}
+        strip = self.config.detect.injection.strip_terminal_escapes
         return {
             u: [
-                i
+                map_strings(i, terminal.strip) if strip else i
                 for i in items
                 if (r := reviews.get((u, str(i.get("name"))))) is not None
                 and r.status == "approved"
@@ -470,6 +480,8 @@ class Pipeline(Hooks):
         self, ctx: RequestContext, target: str, result: JSONObject
     ) -> tuple[JSONObject, bool]:
         inj, dlp_rep = self.detection.check_result(result)
+        if self.config.detect.injection.strip_terminal_escapes:
+            result = _strip_escapes(result)
         report = inj + dlp_rep
         if report.findings:
             self._note(ctx, target, report)

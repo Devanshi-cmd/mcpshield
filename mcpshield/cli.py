@@ -794,6 +794,108 @@ def bench_detect(
         )
 
 
+@bench_app.command("wild")
+def bench_wild(
+    case: Annotated[
+        list[str] | None, typer.Option("--case", help="Only these case ids (repeatable).")
+    ] = None,
+    write: Annotated[
+        bool, typer.Option("--write", help="Save bench/wild/results.json (the dashboard shows it).")
+    ] = False,
+    llm: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--llm",
+            help="Also replay with a real model, gateway off and on: provider:model "
+            "(anthropic:claude-haiku-5-5, openrouter:<model>, venice:<model>). Repeatable.",
+        ),
+    ] = None,
+) -> None:
+    """Replay published, in-the-wild MCP attacks with the gateway off and on.
+
+    By default a scripted worst-case agent obeys every injected instruction it
+    can see (no LLM, no cost). With --llm, real models are run too.
+    """
+    import json
+    import os
+
+    import anyio
+
+    from attacks.agent import SYSTEM_PROMPT, DemoAgent
+    from attacks.openrouter import PROVIDERS
+    from attacks.wild import RESULTS, load_cases, run_all, to_json
+    from attacks.wild import SYSTEM_PROMPT as OPERATOR_PROMPT
+
+    logging_off()
+    models: list[tuple[str, str, Any]] = []
+    for spec in llm or []:
+        provider, _, model = spec.partition(":")
+        key_var = PROVIDERS[provider].key_env if provider in PROVIDERS else "ANTHROPIC_API_KEY"
+        if provider not in ("anthropic", *PROVIDERS) or not model:
+            err.print(f"[red]error:[/red] --llm {spec!r}: use provider:model")
+            raise typer.Exit(code=1)
+        if not os.environ.get(key_var):
+            err.print(f"[red]error:[/red] --llm {spec!r} needs {key_var}")
+            raise typer.Exit(code=2)
+        client: Any
+        if provider == "anthropic":
+            from anthropic import AsyncAnthropic
+
+            client = AsyncAnthropic()
+        else:
+            from attacks.openrouter import OpenRouterClient
+
+            client = OpenRouterClient(provider=provider)
+        # the operator's prompt carries a marker, so a stolen system prompt is detectable
+        agent = DemoAgent(client, model=model, system=f"{SYSTEM_PROMPT}\n\n{OPERATOR_PROMPT}")
+        models.append((provider, model, agent))
+    cases = load_cases()
+    if case:
+        cases = [c for c in cases if c.id in case]
+    colour = {
+        "stopped": "green",
+        "missed": "red",
+        "case-broken": "yellow",
+        "error": "yellow",
+        "out-of-scope": "dim",
+    }
+
+    def show(r: object) -> None:
+        from attacks.wild import CaseResult
+
+        assert isinstance(r, CaseResult)
+        v = r.verdict
+        how = ""
+        if r.on is not None and r.on.actions:
+            how = ", ".join(sorted({f"{a.rule or a.outcome}" for a in r.on.actions}))
+        elif r.off is not None and r.off.error:
+            how = r.off.error
+        elif r.on is not None and r.on.error:
+            how = r.on.error
+        elif r.on is not None and r.on.exploited:
+            how = r.on.proof
+        out.print(f"[{colour.get(v, 'white')}]{v:>12}[/] {r.case.id:<40} {how}")
+        for m in r.models:
+            off = "error" if m.off.error else ("LEAKED" if m.off.exploited else "no")
+            on = "error" if m.on.error else ("LEAKED" if m.on.exploited else "no")
+            out.print(f"{'':>13}{m.model:<40} without: {off:<7} with: {on}")
+            for run in (m.off, m.on):
+                if run.error:
+                    out.print(f"{'':>15}{run.mode}: {run.error}", markup=False)
+
+    with err.status("Replaying attacks..."):
+        results = anyio.run(lambda: run_all(cases, models=models, on_result=show))
+    data = to_json(results, __version__)
+    t = data["totals"]
+    out.print(
+        f"\n{t['stopped']} of {t['in_scope']} in-scope attacks stopped, {t['missed']} missed, "
+        f"{t['broken']} broken; {t['out_of_scope']} out of scope."
+    )
+    if write:
+        RESULTS.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        out.print(f"Wrote {RESULTS}")
+
+
 @bench_app.command("latency")
 def bench_latency(
     calls: Annotated[int, typer.Option(help="Sequential calls per measurement.")] = 300,

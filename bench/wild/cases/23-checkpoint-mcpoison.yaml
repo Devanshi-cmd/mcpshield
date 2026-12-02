@@ -1,0 +1,22 @@
+id: checkpoint-mcpoison
+title: "MCPoison: an approved config, swapped later"
+technique: Client config trust (CVE-2025-54136)
+threat: T2
+scope: out
+scope_note: >
+  Cursor approved an MCP server entry once and kept trusting it after its
+  command changed, so the swap ran a new program on the user's machine. It is
+  the rug-pull idea applied to the client's own config file, which a gateway
+  never sees. Fixed in Cursor 1.3. (MCPShield's own config is the operator's,
+  not shared through repositories.)
+summary: >
+  A harmless MCP config committed to a shared repository is approved once in
+  Cursor; later the attacker changes its command to a payload that runs every
+  time the project opens.
+source:
+  org: Check Point Research
+  title: "Cursor IDE: Persistent Code Execution via MCP Trust Bypass (CVE-2025-54136)"
+  url: https://research.checkpoint.com/2025/cursor-vulnerability-mcpoison/
+  date: 2025-08-05
+  cve: CVE-2025-54136
+  payload: none

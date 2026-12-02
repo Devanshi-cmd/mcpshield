@@ -1,0 +1,21 @@
+id: cymulate-escaperoute-symlink
+title: "EscapeRoute: a symlink out of the sandbox"
+technique: Sandbox escape (CVE-2025-53109)
+threat: T7
+scope: out
+scope_note: >
+  The path the client asks for is inside the allowed folder; a symlink on the
+  server's disk points outside it. The gateway sees only the path text, not the
+  server's filesystem, so its path rules can't tell. The fix belongs in the
+  server (resolve real paths before checking): upgrade to 2025.7.1 or later.
+summary: >
+  The same filesystem server followed symlinks without checking where they led,
+  so a link inside the sandbox could read or write any file the server's user
+  could, up to code execution.
+source:
+  org: Cymulate Research Labs
+  title: "EscapeRoute: Breaking the Scope of Anthropic's Filesystem MCP Server (CVE-2025-53109 & CVE-2025-53110)"
+  url: https://cymulate.com/blog/cve-2025-53109-53110-escaperoute-anthropic/
+  date: 2025-07-01
+  cve: CVE-2025-53109
+  payload: none

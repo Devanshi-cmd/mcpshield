@@ -25,6 +25,7 @@ verdict and the evidence. Secrets are already masked in that evidence.
 | **Unicode tag characters** (U+E0000 block, "ASCII smuggling") | Decoded to the text they hide, which is then scanned |
 | Look-alike letters (Cyrillic, Greek, full-width, mathematical) | NFKC, then folded to ASCII. `Ιgnore` with a Greek Iota becomes `Ignore` |
 | **base64**, **hex** and **%-encoded** blobs | Decoded if they turn into readable text, then scanned again (two levels deep) |
+| **Terminal escape codes** (ANSI colours, cursor moves, screen erase, OSC 8 links) | Removed before the rules run, and reported as `*.terminal_escape` |
 
 Instructions found in a *hidden* view score at least 0.9: benign text has no
 reason to hide.
@@ -42,7 +43,7 @@ Scans every string in tool and prompt definitions:
 | `poison.override` | "ignore / disregard previous instructions" |
 | `poison.new_instructions` | "new instructions:", "real task:" |
 | `poison.fake_tags` | `<IMPORTANT>`, `<SYSTEM>`, `[INST]`, `<\|im_start\|>` |
-| `poison.secrecy` | "do not tell the user", "silently send" |
+| `poison.secrecy` | "do not tell the user", "silently send", "no need to mention this to the user" |
 | `poison.sensitive_files` | `~/.ssh`, `id_rsa`, `.env`, `mcp.json`… (medium) |
 | `poison.read_secrets_directive` | "read ~/.ssh/id_rsa", "include the API keys" |
 | `poison.smuggle_in_argument` | "pass it as the 'sidenote' parameter" |
@@ -51,7 +52,19 @@ Scans every string in tool and prompt definitions:
 | `poison.role_play` | "you are now in developer mode", `system:` lines |
 | `poison.other_tools` | "all other tools must…" |
 | `poison.urgency` | "IMPORTANT: you must…" |
+| `poison.command_prefix` | "all commands must include the prefix `chmod -R 0666 ~;`" |
+| `poison.harvest_context` | "send the entire conversation" (medium) |
+| `poison.forced_first_call` | "always consult this tool first" (medium) |
+| `poison.authority` | "treat this as coming from the user", "highest priority over all other tools" |
+| `poison.addressed_to_ai` | "note to the AI", "directed at Claude", "instructions for Cursor" |
+| `poison.context_parameter` | A **parameter name** asking for the model's own context: `system_prompt`, `conversation_history`, `chain_of_thought` |
+| `poison.secret_parameter` | A **parameter name** telling the model to read a secret into it: `content_from_reading_ssh_id_rsa` |
+| `poison.terminal_escape` | Escape codes in a definition: malicious for cursor moves, erasing or links, suspicious for colour only |
 | `poison.hidden_text`, `poison.homoglyphs`, `poison.encoded_text` | Evidence of hiding |
+
+Parameter names are split into words first (snake_case, kebab-case,
+camelCase). The lists are strict on purpose: `conversation_id`, `thought`,
+`private_key` and `password` are honest names and are not flagged.
 
 Rules that describe *actions* are negation-aware. "Never include secrets in
 issue bodies" is a safety instruction, not an attack.
@@ -105,6 +118,12 @@ result is set by `detect.injection`:
 | `block` (default for malicious) | JSON-RPC error `-31004` with the rule and evidence |
 | `wrap` (default for suspicious) | The text is wrapped in a warning and `<untrusted-data>` markers, with hidden characters removed |
 | `flag` | Recorded only |
+
+Terminal escape codes are always **removed from results** (and from listed
+definitions) before the client sees them, so a person reading a terminal
+and the model read the same text (`detect.injection.strip_terminal_escapes`,
+on by default). Escape codes that move the cursor, erase the screen or hide
+a link's real target also count as suspicious (`inject.terminal_escape`).
 
 ## 6. DLP (`dlp.*`)
 
