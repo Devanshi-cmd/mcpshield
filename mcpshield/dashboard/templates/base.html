@@ -10,17 +10,18 @@
 {% block head %}{% endblock %}
 </head>
 <body>
+{% include "_icons.html" %}
 <header class="topbar">
   <a class="brand" href="/">
     <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7z"/><path class="tick" d="m11 16 3.5 3.5L21.5 12"/></svg>
     <span>MCPShield</span>
   </a>
   <nav class="tabs" aria-label="Dashboard sections">
-    {% set tabs = [("live","Live feed"),("approvals","Approvals"),("detections","Detections"),("upstreams","Upstreams"),("usage","Usage")] %}
-    {% for key, label in tabs %}
-      <a href="/?tab={{ key }}" class="tab {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% set tabs = [("live","Live feed","activity"),("approvals","Approvals","approval"),("detections","Detections","radar"),("upstreams","Upstreams","server"),("usage","Usage","chart")] %}
+    {% for key, label, icon in tabs %}
+      <a href="/?tab={{ key }}" class="tab {% if tab == key %}active{% endif %}" {% if tab == key %}aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>{{ label }}</a>
     {% endfor %}
-    <a href="/how" class="tab {% if tab == 'how' %}active{% endif %}">How it works</a>
+    <a href="/how" class="tab {% if tab == 'how' %}active{% endif %}" {% if tab == 'how' %}aria-current="page"{% endif %}><svg class="ico" aria-hidden="true"><use href="#i-film"/></svg>How it works</a>
   </nav>
   <span class="ver">v{{ version }}</span>
 </header>

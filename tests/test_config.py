@@ -138,3 +138,10 @@ def test_stdio_upstream_cwd_resolves_against_config_dir(tmp_path: Path) -> None:
     assert isinstance(a, StdioUpstream) and isinstance(b, StdioUpstream)
     assert a.cwd == tmp_path.resolve()
     assert b.cwd == (tmp_path / "sub").resolve()
+
+
+def test_dashboard_token_expands_from_environment() -> None:
+    cfg = parse_config({"dashboard": {"token": "${DASH_TOKEN}"}}, environ={"DASH_TOKEN": "s3cret"})
+    assert cfg.dashboard.token is not None
+    assert cfg.dashboard.token.get_secret_value() == "s3cret"
+    assert "s3cret" not in repr(cfg.dashboard)

@@ -32,6 +32,11 @@
 .intro { font-size: 13px; }
 .small { font-size: 12px; }
 .scenario-list { list-style: none; margin: 12px 0; padding: 0; counter-reset: sc; }
+.scenario-list li.group { counter-increment: none; cursor: default; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 10px 10px 3px; }
+.scenario-list li.group::before { content: none; }
+.scenario-list li.group:hover { background: none; }
+.scenario-list .sc-tag { margin-left: auto; font-size: 10.5px; font-weight: 700; color: var(--bad); background: var(--bad-soft); border-radius: 999px; padding: 0 7px; }
+.guardrail-note { font-size: 12.5px; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; line-height: 1.45; }
 .scenario-list li { counter-increment: sc; padding: 7px 10px; border-radius: 8px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; font-size: 13.5px; }
 .scenario-list li::before { content: counter(sc); color: var(--muted); font-variant-numeric: tabular-nums; min-width: 1em; }
 .scenario-list li:hover { background: var(--panel-2); }
@@ -64,7 +69,12 @@
 .stage rect.box { fill: var(--stage); stroke: var(--node-line); stroke-width: 1.5; }
 .stage rect.glow { fill: var(--accent); opacity: 0; filter: url(#glow); }
 .stage text.name { font-size: 13px; font-weight: 600; }
-.stage text.icon { font-size: 18px; }
+.sico.stage-ico { color: var(--accent); }
+.sico.node-ico { color: var(--evil); }
+.sico.pill-ico, .sico.badge-ico { color: #fff; stroke-width: 2.6; }
+.sico.toast-ico { color: #fff; }
+.chip .sico.chip-ico { color: var(--accent); }
+.chip.bad .sico.chip-ico { color: var(--bad); }
 .stage { cursor: pointer; }
 .stage:hover rect.box, .stage:focus rect.box { stroke: var(--accent); }
 .stage:focus { outline: none; }
@@ -107,7 +117,11 @@
 .ov .rule { display: inline-block; margin-top: 6px; opacity: 0; }
 .ov.lock { text-align: center; min-width: 210px; }
 .ov.lock .sha { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; }
-.ov.lock .icon { font-size: 34px; display: inline-block; }
+.ov.lock .icon { display: inline-block; position: relative; color: var(--muted); }
+.ov.lock .icon .ico { width: 38px; height: 38px; }
+.ov.lock .t-ok { color: var(--ok); }
+.ov.lock .t-bad { color: var(--bad); }
+.ov.lock .icon > span { left: 0; top: 0; }
 .ov .diffgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-family: var(--mono); font-size: 11.5px; }
 .ov .diffgrid div { padding: 3px 8px; opacity: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ov .diffgrid .h { background: var(--panel-2); font-family: var(--sans); font-size: 10.5px; text-transform: uppercase; color: var(--muted); opacity: 1; }
@@ -140,6 +154,94 @@
 .ov.tools .toolrow { font-family: var(--mono); font-size: 12px; margin: 3px 0; opacity: 0; }
 .ov.tools .ns { color: var(--accent); font-weight: 700; opacity: 0; display: inline-block; }
 
+/* "without MCPShield" replays: direct connection, stamp, mode pill, attacker, callouts */
+.bypass-path { fill: none; stroke: var(--evil); stroke-width: 2.5; stroke-dasharray: 8 6; }
+.bypass-label { font-size: 12px; font-weight: 600; fill: var(--evil) !important; }
+.gw-off rect { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 3; }
+.gw-off text { font-size: 34px; font-weight: 800; letter-spacing: .14em; fill: var(--bad) !important; }
+.mode-pill text { font-size: 13px; font-weight: 800; letter-spacing: .04em; fill: #fff !important; }
+.mode-pill.off rect { fill: var(--bad); }
+.mode-pill.on rect { fill: var(--ok); }
+.attacker .node rect:not(.evil-glow):not(.subglow) { fill: var(--bad-soft); }
+.toast rect { stroke-width: 1.5; }
+.toast text { font-size: 12.5px; font-weight: 700; }
+.toast.deny rect { fill: var(--bad); stroke: var(--bad); }
+.toast.deny text { fill: #fff !important; }
+.toast.allow rect { fill: var(--ok); stroke: var(--ok); }
+.toast.allow text { fill: #fff !important; }
+.toast.warn rect { fill: var(--warn); stroke: var(--warn); }
+.toast.warn text { fill: #fff !important; }
+
+/* threat intro card */
+.ov.threat { padding: 16px 18px; border-top: 4px solid var(--bad); }
+.ov.threat .th-top { display: flex; gap: 10px; align-items: center; }
+.ov.threat .th-num { font-size: 11px; font-weight: 800; letter-spacing: .1em; color: #fff; background: var(--bad); border-radius: 999px; padding: 2px 9px; opacity: 0; }
+.ov.threat .th-kicker { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; opacity: 0; }
+.ov.threat h3 { margin: 6px 0 10px; font-size: 21px; opacity: 0; }
+.ov.threat .th-row { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); opacity: 0; }
+.ov.threat .th-row .ic { display: inline-flex; width: 26px; height: 26px; border-radius: 7px; align-items: center; justify-content: center; background: var(--panel-2); color: var(--muted); }
+.ov.threat .th-row .ic .ico { width: 16px; height: 16px; }
+.ov.threat .th-row.who .ic, .ov.threat .th-row.attack .ic { color: var(--bad); background: var(--bad-soft); }
+.ov.threat .th-row.model .ic { color: var(--warn); background: var(--warn-soft); }
+.ov.threat .th-row.shield .ic { color: var(--ok); background: var(--ok-soft); }
+.ov.threat .th-row b { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ov.threat .th-row p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; }
+.ov.threat .th-row.model b { color: var(--warn); }
+.ov.threat .th-row.shield b { color: var(--ok); }
+.ov.threat .th-row.shield p { font-weight: 600; }
+
+/* the agent's reasoning + its guardrails */
+.ov.brain { border-left: 4px solid var(--notif); }
+.ov.brain .thought { font-size: 13.5px; line-height: 1.5; font-style: italic; }
+.ov.brain .w { opacity: 0; }
+.ov.brain .guard { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel-2); opacity: 0; }
+.ov.brain .g-label { font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.ov.brain .g-bar { height: 6px; border-radius: 3px; background: var(--line); margin: 6px 0; overflow: hidden; }
+.ov.brain .g-scan { display: block; height: 100%; background: var(--ok); transform: scaleX(0); transform-origin: 0 50%; }
+.ov.brain .g-res { font-weight: 700; color: var(--ok); opacity: 0; display: inline-block; }
+.ov.brain .b-act { margin-top: 8px; font-size: 12.5px; color: var(--bad); font-weight: 600; opacity: 0; }
+.ov.brain .b-act code { font-family: var(--mono); font-size: 11.5px; }
+
+/* without vs with */
+.ov.outcome { padding: 14px 16px; }
+.ov.outcome h4 { font-size: 15px; }
+.ov .oc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ov .oc { border-radius: 10px; padding: 8px 10px; opacity: 0; }
+.ov .oc.off { background: var(--bad-soft); }
+.ov .oc.on { background: var(--ok-soft); }
+.ov .oc-h { font-weight: 800; font-size: 12.5px; margin-bottom: 4px; }
+.ov .oc.off .oc-h { color: var(--bad); }
+.ov .oc.on .oc-h { color: var(--ok); }
+.ov .oc-i { font-size: 12.5px; padding: 3px 0; opacity: 0; }
+.ov .oc-i { display: flex; gap: 6px; align-items: baseline; }
+.ov .oc.off .oc-i .ico { color: var(--bad); stroke-width: 2.6; }
+.ov .oc.on .oc-i .ico { color: var(--ok); stroke-width: 2.6; }
+.ov .oc-h { display: flex; gap: 6px; align-items: center; }
+.ov .oc-rule { margin-top: 8px; font-size: 12px; color: var(--muted); opacity: 0; display: inline-block; }
+.ov .oc-rule code { font-family: var(--mono); color: var(--text); background: var(--panel-2); padding: 1px 6px; border-radius: 4px; }
+
+/* labelled rows (path normalisation etc.) */
+.ov .rws { display: grid; gap: 4px; }
+.ov .rw { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 2px 10px; padding: 5px 8px; border-radius: 6px; opacity: 0; align-items: baseline; }
+.ov .rw .k { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; }
+.ov .rw .v { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.ov .rw .n { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+.ov .rw.ok { background: var(--ok-soft); }
+.ov .rw.bad { background: var(--bad-soft); }
+.ov .rw.warn { background: var(--warn-soft); }
+.ov .rw .hl { background: var(--mark); border-radius: 3px; }
+.ov .rw .strike { text-decoration: line-through; color: var(--bad); }
+.ov .rw .good { color: var(--ok); font-weight: 700; }
+.ov .rw .badtxt { color: var(--bad); font-weight: 700; }
+
+/* token bucket */
+.ov.bucket { min-width: 250px; }
+.ov .bucket-box { border: 2px solid var(--node-line); border-top: none; border-radius: 0 0 14px 14px; padding: 10px; display: inline-block; }
+.ov .tokens { display: flex; gap: 8px; }
+.ov .tok { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); box-shadow: inset 0 -3px 0 rgb(0 0 0 / 20%); display: inline-block; }
+.ov .b-meta { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+.ov .b-deny { margin-top: 6px; opacity: 0; display: inline-block; }
+
 .tooltip { position: absolute; z-index: 5; max-width: 280px; background: var(--text); color: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; pointer-events: auto; box-shadow: 0 8px 20px rgb(0 0 0 / 25%); }
 .tooltip a { color: #93c5fd; }
 .live-counter { position: absolute; top: 10px; right: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
@@ -167,3 +269,16 @@
   .how-side { position: static; }
   .panels { grid-template-columns: 1fr; }
 }
+
+/* icons inside overlays and controls */
+.ov h4 .ico { color: var(--accent); }
+.ov .badge .ico { width: .95em; height: .95em; stroke-width: 2.6; }
+.ov .link .ico { color: var(--muted); }
+.ov.brain h4 .ico { color: var(--notif); }
+.ov.brain .g-label .ico { color: var(--muted); }
+.ov.brain .b-act .ico { stroke-width: 2.5; }
+.ov.card h4 .ico { color: var(--pending); }
+.ov .oc-rule .ico { color: var(--ok); }
+.ov .rw .ico { stroke-width: 2.6; }
+.ctl { display: inline-flex; align-items: center; justify-content: center; }
+.ctl .ico { width: 17px; height: 17px; }

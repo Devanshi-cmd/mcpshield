@@ -66,9 +66,9 @@ def test_all_scenarios_play_without_errors(server, reduced: bool) -> None:  # ty
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(f"{base}/how?token=tok")
-        page.wait_for_function("document.getElementById('how').dataset.loaded === '9'")
+        page.wait_for_function("document.getElementById('how').dataset.loaded === '11'")
         ids = page.evaluate("window.mcpshieldHow.scenarios")
-        assert len(ids) == 9
+        assert len(ids) == 11
         page.evaluate(
             "document.getElementById('speed').value = 4; document.getElementById('speed').dispatchEvent(new Event('input'))"
         )

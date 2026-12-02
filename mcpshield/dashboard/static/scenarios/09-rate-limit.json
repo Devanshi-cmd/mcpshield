@@ -1,0 +1,637 @@
+{
+ "title": "Rate limits",
+ "summary": "A runaway loop floods a server; token buckets keep it to a trickle.",
+ "group": "Threat 7: your rules",
+ "tag": "T7",
+ "labels": {
+  "github": "Search API"
+ },
+ "steps": [
+  {
+   "caption": "Threat 7, continued: limits you set on how much any client may do.",
+   "hold": 2.5,
+   "actions": [
+    {
+     "do": "ov",
+     "id": "th",
+     "type": "threat",
+     "pos": {
+      "left": "21%",
+      "top": "3%",
+      "width": "58%",
+      "maxWidth": "58%"
+     },
+     "data": {
+      "num": "THREAT 7 / 7",
+      "kicker": "calls you didn't allow",
+      "title": "Runaway loops: rate limits",
+      "rows": [
+       {
+        "icon": "attacker",
+        "label": "Who attacks",
+        "text": "A stuck agent loop, a buggy script, or someone else using a leaked API key."
+       },
+       {
+        "icon": "flask",
+        "label": "The attack",
+        "text": "The agent calls search again and again, hundreds of times a minute: it burns quota and money and floods the server.",
+        "kind": "attack"
+       },
+       {
+        "icon": "brain",
+        "label": "Why the model's guardrails miss it",
+        "text": "The model doesn't count its own calls or know your quota. Each single call looks reasonable.",
+        "kind": "model"
+       },
+       {
+        "icon": "shield",
+        "label": "What MCPShield does",
+        "text": "Token buckets per client, per server and per tool. Over the limit, calls fail fast with a retry hint, and the server is protected.",
+        "kind": "shield"
+       }
+      ]
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "th",
+     "step": "show"
+    }
+   ]
+  },
+  {
+   "caption": "WITHOUT MCPShield: the agent is stuck in a loop and sends search after search straight to the API.",
+   "actions": [
+    {
+     "do": "ov-hide",
+     "id": "th"
+    },
+    {
+     "do": "mode",
+     "mode": "off"
+    },
+    {
+     "do": "packet",
+     "id": "o0",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=0.60"
+    },
+    {
+     "do": "packet",
+     "id": "o1",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=0.82"
+    },
+    {
+     "do": "packet",
+     "id": "o2",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=1.04"
+    },
+    {
+     "do": "packet",
+     "id": "o3",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=1.26"
+    },
+    {
+     "do": "packet",
+     "id": "o4",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=1.48"
+    },
+    {
+     "do": "packet",
+     "id": "o5",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=1.70"
+    },
+    {
+     "do": "packet",
+     "id": "o6",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=1.92"
+    },
+    {
+     "do": "packet",
+     "id": "o7",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "bypass.l",
+      "bypass.r",
+      "up:github"
+     ],
+     "dur": 1.2,
+     "fade": true,
+     "at": "@+=2.14"
+    },
+    {
+     "do": "node",
+     "id": "github",
+     "pulse": 4,
+     "at": "@+=1.2"
+    },
+    {
+     "do": "toast",
+     "at": "@+=2.6",
+     "text": "quota gone, bill rising",
+     "dx": -120,
+     "dy": -46,
+     "anchor": "up:github",
+     "id": "t1",
+     "clear": false,
+     "icon": "flame"
+    }
+   ]
+  },
+  {
+   "caption": "WITH MCPShield: each client and tool has a bucket of tokens. Every call takes one; the first five fit.",
+   "actions": [
+    {
+     "do": "mode",
+     "mode": "on"
+    },
+    {
+     "do": "hide",
+     "id": "t1",
+     "with": true
+    },
+    {
+     "do": "ov",
+     "id": "bk",
+     "type": "bucket",
+     "pos": {
+      "left": "24%",
+      "top": "3%",
+      "width": "auto"
+     },
+     "data": {
+      "key": "agent → search__query",
+      "size": 5,
+      "rate": "5 calls per minute · 1 token back every 12 s",
+      "deny": "-31005 rate limited · retry in 12 s"
+     }
+    },
+    {
+     "do": "packet",
+     "id": "a0",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=0.50"
+    },
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "take",
+     "from": 0,
+     "to": 1,
+     "at": "@+=1.40"
+    },
+    {
+     "do": "move",
+     "id": "a0",
+     "route": [
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:github"
+     ],
+     "dur": 1.1,
+     "fade": true,
+     "at": "@+=1.50"
+    },
+    {
+     "do": "packet",
+     "id": "a1",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=0.85"
+    },
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "take",
+     "from": 1,
+     "to": 2,
+     "at": "@+=1.75"
+    },
+    {
+     "do": "move",
+     "id": "a1",
+     "route": [
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:github"
+     ],
+     "dur": 1.1,
+     "fade": true,
+     "at": "@+=1.85"
+    },
+    {
+     "do": "packet",
+     "id": "a2",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=1.20"
+    },
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "take",
+     "from": 2,
+     "to": 3,
+     "at": "@+=2.10"
+    },
+    {
+     "do": "move",
+     "id": "a2",
+     "route": [
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:github"
+     ],
+     "dur": 1.1,
+     "fade": true,
+     "at": "@+=2.20"
+    },
+    {
+     "do": "packet",
+     "id": "a3",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=1.55"
+    },
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "take",
+     "from": 3,
+     "to": 4,
+     "at": "@+=2.45"
+    },
+    {
+     "do": "move",
+     "id": "a3",
+     "route": [
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:github"
+     ],
+     "dur": 1.1,
+     "fade": true,
+     "at": "@+=2.55"
+    },
+    {
+     "do": "packet",
+     "id": "a4",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=1.90"
+    },
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "take",
+     "from": 4,
+     "to": 5,
+     "at": "@+=2.80"
+    },
+    {
+     "do": "move",
+     "id": "a4",
+     "route": [
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:github"
+     ],
+     "dur": 1.1,
+     "fade": true,
+     "at": "@+=2.90"
+    }
+   ]
+  },
+  {
+   "caption": "The bucket is empty, so the next calls are refused at the gateway, quickly and cheaply, with a hint saying when to retry. The API never sees them.",
+   "inspect": {
+    "title": "error returned to the client",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 31,
+     "error": {
+      "code": -31005,
+      "message": "rate limit 'search-per-tool' (5/min) exceeded; retry in 12.0s",
+      "data": {
+       "retryAfterMs": 12000
+      }
+     }
+    },
+    "highlight": [
+     "-31005",
+     "retryAfterMs"
+    ]
+   },
+   "actions": [
+    {
+     "do": "packet",
+     "id": "d0",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=0.30"
+    },
+    {
+     "do": "shatter",
+     "id": "d0",
+     "where": "rate",
+     "at": "@+=1.25"
+    },
+    {
+     "do": "packet",
+     "id": "e0",
+     "kind": "error",
+     "label": "-31005",
+     "route": [
+      "rate",
+      "gw.in",
+      "client:agent"
+     ],
+     "dur": 0.9,
+     "fade": true,
+     "at": "@+=1.35"
+    },
+    {
+     "do": "packet",
+     "id": "d1",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=0.70"
+    },
+    {
+     "do": "shatter",
+     "id": "d1",
+     "where": "rate",
+     "at": "@+=1.65"
+    },
+    {
+     "do": "packet",
+     "id": "e1",
+     "kind": "error",
+     "label": "-31005",
+     "route": [
+      "rate",
+      "gw.in",
+      "client:agent"
+     ],
+     "dur": 0.9,
+     "fade": true,
+     "at": "@+=1.75"
+    },
+    {
+     "do": "packet",
+     "id": "d2",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate"
+     ],
+     "dur": 0.9,
+     "at": "@+=1.10"
+    },
+    {
+     "do": "shatter",
+     "id": "d2",
+     "where": "rate",
+     "at": "@+=2.05"
+    },
+    {
+     "do": "packet",
+     "id": "e2",
+     "kind": "error",
+     "label": "-31005",
+     "route": [
+      "rate",
+      "gw.in",
+      "client:agent"
+     ],
+     "dur": 0.9,
+     "fade": true,
+     "at": "@+=2.15"
+    },
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "deny",
+     "at": "@+=1.3"
+    },
+    {
+     "do": "stage",
+     "stage": "rate",
+     "verdict": "deny",
+     "rule": "search-per-tool",
+     "keep": 1.8,
+     "at": "@+=1.3"
+    }
+   ]
+  },
+  {
+   "caption": "Twelve seconds later a token comes back, and one call goes through. The server sees a steady trickle instead of a flood.",
+   "actions": [
+    {
+     "do": "ov-step",
+     "id": "bk",
+     "step": "refill",
+     "from": 0,
+     "to": 1
+    },
+    {
+     "do": "packet",
+     "id": "r",
+     "kind": "request",
+     "label": "search",
+     "route": [
+      "client:agent",
+      "gw.in",
+      "auth",
+      "rate",
+      "policy",
+      "detect",
+      "audit",
+      "gw.out",
+      "up:github"
+     ],
+     "fade": true
+    }
+   ]
+  },
+  {
+   "caption": "Limits are set per client, per server and per tool in the config, and refused calls are audited too.",
+   "hold": 3,
+   "actions": [
+    {
+     "do": "ov-hide",
+     "id": "bk"
+    },
+    {
+     "do": "ov",
+     "id": "oc",
+     "type": "outcome",
+     "pos": {
+      "left": "22%",
+      "top": "18%",
+      "width": "56%",
+      "maxWidth": "56%"
+     },
+     "data": {
+      "title": "The difference",
+      "without": [
+       "Hundreds of calls a minute",
+       "API quota and money burned",
+       "Server overloaded for everyone"
+      ],
+      "with": [
+       "Each client gets its own bucket",
+       "Excess calls fail fast with a retry hint",
+       "Server sees a steady trickle"
+      ],
+      "rule": "search-per-tool"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "oc",
+     "step": "show"
+    }
+   ]
+  }
+ ]
+}

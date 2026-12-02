@@ -64,7 +64,7 @@ a { color: var(--accent); }
 .brand svg path:first-child { fill: var(--accent); }
 .brand .tick { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .tabs { display: flex; gap: 2px; flex-wrap: wrap; }
-.tab { padding: 6px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; }
+.tab { padding: 6px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; display: inline-flex; align-items: center; gap: 7px; }
 .tab:hover { background: var(--panel-2); color: var(--text); }
 .tab.active { background: var(--accent-soft); color: var(--accent); }
 .ver { margin-left: auto; color: var(--muted); font-size: 12px; }
@@ -142,3 +142,9 @@ mark { background: var(--mark); color: inherit; border-radius: 3px; padding: 0 2
 @media (prefers-reduced-motion: reduce) {
   .row.fresh, .live-dot.on::before { animation: none; }
 }
+
+/* SVG icons from templates/_icons.html (HTML: .ico; inside the SVG scene: .sico) */
+.ico, .sico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ico { width: 1.05em; height: 1.05em; vertical-align: -0.17em; flex: none; display: inline-block; overflow: visible; }
+.card-head h2 { display: inline-flex; align-items: center; gap: 8px; }
+.card-head h2 .ico { color: var(--accent); }

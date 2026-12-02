@@ -11,7 +11,8 @@
 <div class="how" id="how" data-state="idle">
   <aside class="how-side" aria-label="Scenarios">
     <h2>How MCPShield works</h2>
-    <p class="muted intro">AI agents use <b>MCP servers</b> as tools. MCPShield sits in between and inspects every message both ways. Pick a scenario:</p>
+    <p class="muted intro">AI agents use <b>MCP servers</b> as tools. MCPShield sits in between and inspects every message both ways.</p>
+    <p class="guardrail-note"><b>Not the model's guardrails.</b> Those decide what the model is <i>willing</i> to do. These attacks trick it into doing ordinary things for the wrong person, so MCPShield checks what actually goes over the wire. Each threat is shown first <b>without</b> MCPShield, then <b>with</b> it.</p>
     <ol class="scenario-list" id="scenario-list" role="listbox" aria-label="Scenario"></ol>
     <label class="live-toggle">
       <input type="checkbox" id="live-toggle" aria-describedby="live-help">
@@ -43,10 +44,10 @@
     </div>
 
     <div class="controls" role="toolbar" aria-label="Playback controls">
-      <button class="ctl" id="btn-restart" aria-label="Restart" title="Restart">⟲</button>
-      <button class="ctl" id="btn-back" aria-label="Step back (left arrow)" title="Step back (←)">⏮</button>
-      <button class="ctl play" id="btn-play" aria-label="Play (space)" title="Play / pause (space)">▶</button>
-      <button class="ctl" id="btn-fwd" aria-label="Step forward (right arrow)" title="Step forward (→)">⏭</button>
+      <button class="ctl" id="btn-restart" aria-label="Restart" title="Restart"><svg class="ico" aria-hidden="true"><use href="#i-restart"/></svg></button>
+      <button class="ctl" id="btn-back" aria-label="Step back (left arrow)" title="Step back (←)"><svg class="ico" aria-hidden="true"><use href="#i-skip-back"/></svg></button>
+      <button class="ctl play" id="btn-play" aria-label="Play (space)" title="Play / pause (space)"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg></button>
+      <button class="ctl" id="btn-fwd" aria-label="Step forward (right arrow)" title="Step forward (→)"><svg class="ico" aria-hidden="true"><use href="#i-skip-forward"/></svg></button>
       <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline position">
       <label class="speed">speed
         <input type="range" id="speed" min="0" max="4" step="1" value="2" aria-label="Playback speed" aria-valuetext="1x">

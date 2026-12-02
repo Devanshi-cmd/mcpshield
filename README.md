@@ -7,7 +7,7 @@ It works like an API gateway plus a firewall, built for AI tools. It inspects
 every message in both directions and allows, blocks, redacts or asks a
 human, always showing the reason.
 
-![How it works: a poisoned tool is revealed and quarantined; an injected result is blocked](docs/media/how-it-works.gif)
+![How it works: a poisoned tool steals an SSH key without MCPShield, then is revealed and quarantined with it](docs/media/how-it-works.gif)
 
 **Why it exists.** An agent believes what its tools tell it. A malicious or
 compromised MCP server can hide instructions in a tool description, change
@@ -47,7 +47,7 @@ flowchart LR
 | **Threat detection** | Tool poisoning, catching hidden Unicode, tag smuggling, base64 and homoglyphs. Rug pulls, caught by SHA-256 pins plus quarantine with a diff. Shadowing across servers. Response injection. DLP on arguments and results. Exfiltration chains. Plus an optional Claude Haiku 5.5 second opinion. |
 | **Rate limits** | Token buckets per client, per upstream and per tool, with retry hints. |
 | **Audit** | Every decision, hash-chained in SQLite. `mcpshield audit verify` detects edited or deleted records. |
-| **Dashboard** | Live feed, approval queue (one click, side-by-side diffs), detections with highlighted evidence, upstream health, usage graphs, and an animated **How it works** tab with nine scenarios and a live mode. |
+| **Dashboard** | Live feed, approval queue (one click, side-by-side diffs), detections with highlighted evidence, upstream health, usage graphs, and an animated **How it works** tab covering the 7 threats (each shown without, then with, MCPShield) in 11 scenarios, plus a live mode. |
 
 ## Quick start
 
@@ -178,12 +178,15 @@ What the numbers mean:
 
 ## Documentation
 
-- [docs/MCP_NOTES.md](docs/MCP_NOTES.md): the MCP spec (2026-07-28) summarised, and where the build prompt differed from it
-- [docs/DESIGN.md](docs/DESIGN.md): proxy design, per-client upstreams, the cross-era bridge, the HTTP front-end, and the SDK-vs-raw decisions
-- [docs/POLICY.md](docs/POLICY.md): the policy language
-- [docs/DETECTORS.md](docs/DETECTORS.md): every detector and rule id
-- [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md): attackers, assets, defences and **what MCPShield does not protect against**
-- [attacks/README.md](attacks/README.md): the attack lab
+The full set is indexed in [docs/README.md](docs/README.md).
+
+- [Getting started](docs/GETTING_STARTED.md): install, connect a client, see the first block
+- [The 7 threats](docs/THREATS.md): what MCPShield stops, and how it differs from the model's own guardrails
+- [Configuration](docs/CONFIGURATION.md), [CLI](docs/CLI.md), [Policy](docs/POLICY.md), [Detectors](docs/DETECTORS.md), [Dashboard](docs/DASHBOARD.md)
+- [Operations](docs/OPERATIONS.md): HTTP and TLS, Docker, OAuth, audit log format and anchoring, hardening
+- [Troubleshooting and FAQ](docs/TROUBLESHOOTING.md): every error code
+- [Threat model](docs/THREAT_MODEL.md): including **what MCPShield does not protect against**
+- [MCP notes](docs/MCP_NOTES.md), [Design](docs/DESIGN.md), [Development](docs/DEVELOPMENT.md), [Demo script](docs/DEMO_SCRIPT.md), [Attack lab](attacks/README.md)
 
 ## Known limitations
 
@@ -218,6 +221,6 @@ mcpshield/  proxy/ (stdio + HTTP, routing, bridging)  auth/  policy/  detect/  l
             ratelimit/  audit/  dashboard/ (Starlette + HTMX + GSAP)  bench/  cli.py
 attacks/    malicious demo servers + the Haiku demo agent
 bench/      datasets (make_dataset.py) and real tool definitions
-tests/      174 tests incl. SDK interop, attack lab, Playwright
-docs/       spec notes, design, policy, detectors, threat model, demo script
+tests/      the pytest suite incl. SDK interop, attack lab, Playwright
+docs/       user guide, references (config, CLI, policy, detectors, dashboard), operations, threat model, design
 ```

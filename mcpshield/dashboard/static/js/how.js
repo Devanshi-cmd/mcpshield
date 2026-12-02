@@ -26,11 +26,13 @@
   const CLIENTS = [["claude-code", "Claude Code", "stdio", 160], ["claude-desktop", "Claude Desktop", "stdio", 300], ["agent", "Custom agent", "HTTP + API key", 440]];
   const UPSTREAMS = [["github", "GitHub", "HTTP", 140], ["filesystem", "Filesystem", "stdio", 250], ["db", "Database", "stdio", 360], ["malicious", "Malicious server", "stdio", 470]];
   const STAGES = [
-    ["auth", "Auth", "🔑", 335], ["rate", "Rate limit", "⏱", 435], ["policy", "Policy", "📜", 535],
-    ["detect", "Detectors", "🔍", 667], ["audit", "Audit", "🧾", 800],
+    ["auth", "Auth", "key", 335], ["rate", "Rate limit", "timer", 435], ["policy", "Policy", "policy", 535],
+    ["detect", "Detectors", "search", 667], ["audit", "Audit", "audit", 800],
   ];
   const CHIPS = ["normaliser", "poisoning", "shadowing", "injection", "dlp", "behaviour"];
-  const A = { "gw.in": [262, Y], "gw.out": [878, Y], "quarantine": [667, 575], "gw.top": [570, 150] };
+  // bypass.* is the direct client→server connection used when the gateway is
+  // switched off ("without MCPShield" replays); attacker is where stolen data lands.
+  const A = { "gw.in": [262, Y], "gw.out": [878, Y], "quarantine": [667, 575], "gw.top": [570, 150], "bypass.l": [262, 72], "bypass.r": [878, 72], "attacker": [1032, 50] };
   CLIENTS.forEach(([id, , , y]) => (A["client:" + id] = [168, y]));
   UPSTREAMS.forEach(([id, , , y]) => (A["up:" + id] = [1032, y]));
   STAGES.forEach(([id, , , x]) => (A[id] = [x, Y]));
@@ -57,6 +59,14 @@
     return e;
   }
   function txt(parent, s, attrs) { const t = el("text", attrs, parent); t.textContent = s; return t; }
+  // Icons come from the sprite in templates/_icons.html.
+  function sico(parent, name, x, y, size, cls) {
+    const u = el("use", { href: "#i-" + name, x, y, width: size, height: size, class: "sico " + (cls || "") }, parent);
+    return u;
+  }
+  function ico(name, cls) { return `<svg class="ico ${cls || ""}" aria-hidden="true"><use href="#i-${name}"/></svg>`; }
+  // Rough text width in the scene's units, for sizing pills and badges.
+  function textW(s, per) { return [...String(s)].length * (per || 7); }
   function curve(a, b) {
     const dx = (b[0] - a[0]) / 2;
     return `C ${a[0] + dx} ${a[1]} ${b[0] - dx} ${b[1]} ${b[0]} ${b[1]}`;
@@ -72,34 +82,42 @@
   }
 
   // ------------------------------------------------------------------ static scene
-  const nodes = {}, stageEls = {};
-  function node(id, label, sub, cx, cy, evil) {
-    const g = el("g", { class: "node" + (evil ? " evil" : ""), id: "node-" + id, tabindex: "0", role: "img", "aria-label": label }, staticLayer);
+  const nodes = {}, stageEls = {}, S = {};
+  function node(id, label, sub, cx, cy, evil, parent, icon) {
+    const g = el("g", { class: "node" + (evil ? " evil" : ""), id: "node-" + id, tabindex: "0", role: "img", "aria-label": label }, parent || staticLayer);
     if (evil) el("rect", { class: "evil-glow", x: cx - 80, y: cy - 32, width: 160, height: 64, rx: 14 }, g);
     const glow = el("rect", { class: "subglow", x: cx - 80, y: cy - 32, width: 160, height: 64, rx: 14, filter: "url(#glow)" }, g);
     el("rect", { x: cx - 75, y: cy - 27, width: 150, height: 54, rx: 12 }, g);
-    const name = txt(g, label, { class: "name", x: cx, y: cy - 2, "text-anchor": "middle" });
+    const name = txt(g, label, { class: "name", x: cx + (icon ? 10 : 0), y: cy - 2, "text-anchor": "middle" });
+    if (icon) sico(g, icon, cx - 48, cy - 17, 18, "node-ico");
     txt(g, sub, { class: "sub", x: cx, y: cy + 15, "text-anchor": "middle" });
     nodes[id] = { g, glow, name, defaultLabel: label };
   }
   function buildStatic() {
-    el("rect", { class: "gw-frame", x: 250, y: 108, width: 640, height: 400, rx: 18 }, staticLayer);
-    txt(staticLayer, "MCPShield gateway", { class: "gw-title", x: 270, y: 134 });
+    // Everything inside the gateway lives in one group, so "gateway OFF" can dim it.
+    const gw = (S.gw = el("g", { id: "gw-group" }, staticLayer));
+    S.frame = el("rect", { class: "gw-frame", x: 250, y: 108, width: 640, height: 400, rx: 18 }, gw);
+    txt(gw, "MCPShield gateway", { class: "gw-title", x: 270, y: 134 });
     // wires
     CLIENTS.forEach(([id]) => el("path", { class: "path", d: routePath(["client:" + id, "gw.in"]).d, "marker-end": "url(#arrow)" }, staticLayer));
     UPSTREAMS.forEach(([id]) => el("path", { class: "path", d: routePath(["gw.out", "up:" + id]).d, "marker-end": "url(#arrow)" }, staticLayer));
-    el("path", { class: "path", d: `M 262 ${Y} L 878 ${Y}` }, staticLayer);
+    el("path", { class: "path", d: `M 262 ${Y} L 878 ${Y}` }, gw);
+    // the direct connection, shown only while the gateway is off
+    S.bypass = el("g", { class: "bypass", opacity: 0 }, staticLayer);
+    el("path", { class: "bypass-path", d: routePath(["client:claude-code", "bypass.l", "bypass.r"]).d, "marker-end": "url(#arrow)" }, S.bypass);
+    txt(S.bypass, "direct connection: nothing checks the traffic", { class: "bypass-label", x: 570, y: 62, "text-anchor": "middle" });
     // stages
     STAGES.forEach(([id, label, icon, x]) => {
       const tall = id === "detect";
       const w = tall ? 150 : 84, h = tall ? 188 : 70, y = tall ? 196 : Y - 35;
-      const g = el("g", { class: "stage", id: "stage-" + id, tabindex: "0", role: "button", "aria-label": label + ": " + INFO[id][1] }, staticLayer);
+      const g = el("g", { class: "stage", id: "stage-" + id, tabindex: "0", role: "button", "aria-label": label + ": " + INFO[id][1] }, gw);
       const glow = el("rect", { class: "glow", x: x - w / 2 - 4, y: y - 4, width: w + 8, height: h + 8, rx: 14 }, g);
       el("rect", { class: "box", x: x - w / 2, y, width: w, height: h, rx: 12 }, g);
       if (tall) {
-        txt(g, icon + " " + label, { class: "name", x, y: y + 18, "text-anchor": "middle" });
+        sico(g, icon, x - 44, y + 6, 15, "stage-ico");
+        txt(g, label, { class: "name", x: x + 9, y: y + 18, "text-anchor": "middle" });
       } else {
-        txt(g, icon, { class: "icon", x, y: Y - 2, "text-anchor": "middle" });
+        sico(g, icon, x - 11, Y - 22, 22, "stage-ico");
         txt(g, label, { class: "name", x, y: Y + 22, "text-anchor": "middle" });
       }
       stageEls[id] = { g, glow, x, top: y };
@@ -107,18 +125,39 @@
     });
     CHIPS.forEach((id) => {
       const [x, y] = A[id];
-      const g = el("g", { class: "stage chipbox", id: "stage-" + id, tabindex: "0", role: "button", "aria-label": INFO[id][0] }, staticLayer);
+      const g = el("g", { class: "stage chipbox", id: "stage-" + id, tabindex: "0", role: "button", "aria-label": INFO[id][0] }, gw);
       const glow = el("rect", { class: "subglow", x: x - 66, y: y - 11, width: 132, height: 22, rx: 6 }, g);
       el("rect", { x: x - 64, y: y - 10, width: 128, height: 20, rx: 6 }, g);
       txt(g, id, { x, y: y + 4, "text-anchor": "middle" });
       stageEls[id] = { g, glow, x: x + 66, top: y - 11, chip: true };
       bindInfo(g, id);
     });
-    const q = el("g", { class: "quarantine", id: "quarantine" }, staticLayer);
+    const q = el("g", { class: "quarantine", id: "quarantine" }, gw);
     el("rect", { x: 560, y: 545, width: 214, height: 60, rx: 12 }, q);
     txt(q, "QUARANTINE", { x: 667, y: 598, "text-anchor": "middle" });
     CLIENTS.forEach(([id, label, sub, y]) => node(id, label, sub, 92, y));
     UPSTREAMS.forEach(([id, label, sub, y]) => node(id, label, sub, 1108, y, id === "malicious"));
+    // the attacker who receives stolen data (hidden until a scenario shows it)
+    S.attacker = el("g", { class: "attacker", opacity: 0 }, staticLayer);
+    node("attacker", "Attacker", "evil.example", 1108, 50, true, S.attacker, "attacker");
+    // "GATEWAY OFF" stamp and the mode pill (top left)
+    S.stamp = el("g", { class: "gw-off", opacity: 0 }, staticLayer);
+    el("rect", { x: 400, y: 268, width: 340, height: 64, rx: 12, transform: "rotate(-6 570 300)" }, S.stamp);
+    txt(S.stamp, "GATEWAY OFF", { x: 570, y: 312, "text-anchor": "middle", transform: "rotate(-6 570 300)" });
+    S.modeOff = modePill("WITHOUT MCPShield", "off", "x");
+    S.modeOn = modePill("WITH MCPShield", "on", "shield-check");
+  }
+  function modePill(label, cls, icon) {
+    const g = el("g", { class: "mode-pill " + cls, opacity: 0 }, staticLayer);
+    el("rect", { x: 14, y: 14, width: 214, height: 32, rx: 16 }, g);
+    sico(g, icon, 30, 21, 18, "pill-ico");
+    txt(g, label, { x: 134, y: 35, "text-anchor": "middle" });
+    return g;
+  }
+  function resetStatic() {
+    gsap.set(S.gw, { opacity: 1 });
+    gsap.set([S.bypass, S.attacker, S.modeOff, S.modeOn], { opacity: 0 });
+    gsap.set(S.stamp, { opacity: 0, scale: 1.5, transformOrigin: "50% 50%" });
   }
 
   // ------------------------------------------------------------------ inspector + tooltip
@@ -161,20 +200,35 @@
   }
   function badgeEl(stage, verdict, rule) {
     const s = stageEls[stage];
-    const sym = { allow: "✓", deny: "✗", approval: "⏸", redact: "✎", flag: "⚑" }[verdict] || "•";
-    const label = sym + (rule ? " " + rule : "");
-    const w = 16 + label.length * 6.6;
+    const icon = { allow: "check", deny: "x", approval: "pause", redact: "pen", flag: "flag" }[verdict] || "alert";
+    const label = rule || verdict;
+    const w = 34 + textW(label, 6.6);
     const x = s.chip ? s.x + 4 : s.x - w / 2, y = s.chip ? s.top : s.top - 30;
     const g = el("g", { class: "badge-g " + verdict, opacity: 0 }, dyn);
     el("rect", { x, y, width: w, height: 22 }, g);
-    txt(g, label, { x: x + w / 2, y: y + 15, "text-anchor": "middle" });
+    sico(g, icon, x + 8, y + 4, 14, "badge-ico");
+    txt(g, label, { x: x + 26 + (w - 34) / 2, y: y + 15, "text-anchor": "middle" });
     return g;
   }
-  function chipEl(text, bad) {
+  // A callout pinned near an anchor (e.g. "got your SSH key" by the attacker).
+  function toastEl(anchor, text, verdict, dx, dy, icon) {
+    const [ax, ay] = A[anchor];
+    const pad = icon ? 22 : 0;
+    const w = 22 + pad + textW(text, 7.2);
+    const x = ax + (dx || 0) - w / 2, y = ay + (dy == null ? -48 : dy) - 13;
+    const g = el("g", { class: "toast " + (verdict || "deny"), opacity: 0 }, dyn);
+    el("rect", { x, y, width: w, height: 26, rx: 13 }, g);
+    if (icon) sico(g, icon, x + 10, y + 5, 16, "toast-ico");
+    txt(g, text, { x: x + pad + (w - pad) / 2, y: y + 17.5, "text-anchor": "middle" });
+    return g;
+  }
+  function chipEl(text, bad, icon) {
     const g = el("g", { class: "chip" + (bad ? " bad" : ""), opacity: 0 }, dyn);
-    const w = 16 + text.length * 6.9;
+    const pad = icon ? 18 : 0;
+    const w = 16 + pad + textW(text, 6.9);
     el("rect", { x: -w / 2, y: -11, width: w, height: 22 }, g);
-    txt(g, text, { x: 0, y: 4, "text-anchor": "middle" });
+    if (icon) sico(g, icon, -w / 2 + 7, -7, 14, "chip-ico");
+    txt(g, text, { x: pad / 2, y: 4, "text-anchor": "middle" });
     return g;
   }
 
@@ -188,42 +242,79 @@
         if (s.blob) return `<span class="blob">${esc(s.blob)}</span><span class="decoded">base64 → ${mark(s.decoded, data.match)}</span>`;
         return "";
       });
-      return `<h4>🔍 Normaliser <span class="tag">${esc(data.subject || "tool description")}</span></h4>
+      return `<h4>${ico("search")} Normaliser <span class="tag">${esc(data.subject || "tool description")}</span></h4>
         <div class="line">${parts.join("")}</div>
-        ${data.rule ? `<div class="rule"><span class="badge bad">${esc(data.rule)}</span> ${esc(data.ruleText || "")}</div>` : ""}`;
+        ${data.rule ? `<div class="rule"><span class="badge bad">${ico("flag")} ${esc(data.rule)}</span> ${esc(data.ruleText || "")}</div>` : ""}`;
     },
     lock(data) {
       const chars = [...(data.sha || "")].map((c) => `<span class="c" style="opacity:0">${c}</span>`).join("");
-      return `<h4>📌 Pin <span class="tag mono">${esc(data.tool)}</span></h4>
-        <div class="icon"><span class="open">🔓</span><span class="closed" style="position:absolute;opacity:0">🔒</span><span class="broken" style="position:absolute;opacity:0">💥</span></div>
+      return `<h4>${ico("pin")} Pin <span class="tag mono">${esc(data.tool)}</span></h4>
+        <div class="icon"><span class="open">${ico("unlock")}</span><span class="closed" style="position:absolute;opacity:0">${ico("lock", "t-ok")}</span><span class="broken" style="position:absolute;opacity:0">${ico("lock-broken", "t-bad")}</span></div>
         <div class="sha">sha256: ${chars}</div>
         <div class="sha newsha" style="opacity:0;color:var(--bad)">now: ${esc(data.sha2 || "")} ≠ pinned</div>`;
     },
     diff(data) {
       const rows = (data.rows || []).map((r) => `<div class="${r.op === "change" ? "del" : ""}">${esc(r.l || "")}</div><div class="${r.op === "change" ? "add" : ""}">${esc(r.r || "")}</div>`).join("");
-      return `<h4>± Definition changed <span class="tag mono">${esc(data.tool || "")}</span></h4><div class="diffgrid"><div class="h">approved</div><div class="h">current</div>${rows}</div>`;
+      return `<h4>${ico("diff")} Definition changed <span class="tag mono">${esc(data.tool || "")}</span></h4><div class="diffgrid"><div class="h">approved</div><div class="h">current</div>${rows}</div>`;
     },
     chain(data) {
-      const blocks = (data.blocks || []).map((b, i) => `${i ? '<span class="link">⟶</span>' : ""}<div class="block" data-i="${i}"><b>#${i + 1} ${esc(b.t)}</b><span class="edit">${esc(b.o || "")}</span><span class="edit2" style="position:absolute;opacity:0;left:8px">${esc(b.o2 || "")}</span><br>prev ${esc(b.p)}<br>hash ${esc(b.h)}<span class="redwash"></span></div>`).join("");
-      return `<h4>🧾 Audit log hash chain</h4><div class="chain">${blocks}</div><div class="rule"><span class="badge bad">audit verify</span> ${esc(data.verdict || "")}</div>`;
+      const blocks = (data.blocks || []).map((b, i) => `${i ? `<span class="link">${ico("link")}</span>` : ""}<div class="block" data-i="${i}"><b>#${i + 1} ${esc(b.t)}</b><span class="edit">${esc(b.o || "")}</span><span class="edit2" style="position:absolute;opacity:0;left:8px">${esc(b.o2 || "")}</span><br>prev ${esc(b.p)}<br>hash ${esc(b.h)}<span class="redwash"></span></div>`).join("");
+      return `<h4>${ico("audit")} Audit log hash chain</h4><div class="chain">${blocks}</div><div class="rule"><span class="badge bad">${ico("x")} audit verify</span> ${esc(data.verdict || "")}</div>`;
     },
     timeline(data) {
       const evs = (data.events || []).map((e, i) => `<div class="ev ${e.kind || ""}" data-i="${i}" style="left:${e.x}%"><span>${esc(e.label)}</span><div class="dot"></div></div>`).join("");
-      return `<h4>🕒 Conversation timeline <span class="tag">${esc(data.subject || "")}</span></h4><div class="tl"><div class="axis"></div>${evs}
+      return `<h4>${ico("clock")} Conversation timeline <span class="tag">${esc(data.subject || "")}</span></h4><div class="tl"><div class="axis"></div>${evs}
         <svg viewBox="0 0 100 110" preserveAspectRatio="none"><path class="arc" style="opacity:0" d="M ${data.events[0].x} 66 Q ${(data.events[0].x + data.events[1].x) / 2} 10 ${data.events[1].x} 66" vector-effect="non-scaling-stroke"/></svg>
-        <div class="verdict"><span class="badge bad">${esc(data.verdict || "")}</span></div></div>`;
+        <div class="verdict"><span class="badge bad">${ico("x")} ${esc(data.verdict || "")}</span></div></div>`;
     },
     card(data) {
-      return `<h4><span class="timer"></span> Approval needed</h4>
+      return `<h4><span class="timer"></span> ${ico("hourglass")} Approval needed</h4>
         <div><b class="mono">${esc(data.target)}</b> from <b>${esc(data.identity || "agent")}</b></div>
         <div class="muted">rule <code>${esc(data.rule || "")}</code>: ${esc(data.reason || "")}</div>
         <pre class="args">${esc(JSON.stringify(data.args || {}, null, 2))}</pre>
-        <div class="actions"><button class="btn ok approve">Approve</button><button class="btn bad">Deny</button></div>
+        <div class="actions"><button class="btn ok approve">${ico("check")} Approve</button><button class="btn bad">${ico("x")} Deny</button></div>
         <svg class="cursor" viewBox="0 0 18 18"><path d="M1 1 L1 15 L5 11 L8 17 L10 16 L7 10 L13 10 Z"/></svg>`;
     },
     tools(data) {
       const rows = (data.rows || []).map((r) => `<div class="toolrow"><span class="ns">${esc(r.up)}__</span>${esc(r.name)} <span class="muted">← ${esc(r.up)}</span></div>`).join("");
-      return `<h4>🧰 Aggregated tools/list</h4>${rows}`;
+      return `<h4>${ico("layers")} Aggregated tools/list</h4>${rows}`;
+    },
+    // Intro card: who attacks, how, why the model's guardrails miss it, what MCPShield does.
+    threat(data) {
+      const rows = (data.rows || []).map((r) => `<div class="th-row ${esc(r.kind || "who")}"><span class="ic">${ico(r.icon || "alert")}</span><div><b>${esc(r.label)}</b><p>${esc(r.text)}</p></div></div>`).join("");
+      return `<div class="th-top"><span class="th-num">${esc(data.num || "")}</span><span class="th-kicker">${esc(data.kicker || "")}</span></div>
+        <h3>${esc(data.title || "")}</h3>${rows}`;
+    },
+    // The agent's reasoning, word by word, and its built-in guardrails checking it.
+    brain(data) {
+      const words = String(data.thought || "").split(" ").map((w) => `<span class="w">${esc(w)} </span>`).join("");
+      return `<h4>${ico("brain")} Inside the agent's model <span class="tag">${esc(data.subject || "")}</span></h4>
+        <div class="thought">“${words}”</div>
+        <div class="guard"><div class="g-label">${ico("shield")} The model's own safety guardrails</div>
+          <div class="g-bar"><span class="g-scan"></span></div>
+          <div class="g-res">${ico("check")} ${esc(data.guard || "Nothing harmful requested")}</div></div>
+        ${data.action ? `<div class="b-act">${ico("arrow-right")} so it calls <code>${esc(data.action)}</code></div>` : ""}`;
+    },
+    // Side-by-side ending: without vs with MCPShield.
+    outcome(data) {
+      const col = (cls, icon, title, items) => `<div class="oc ${cls}"><div class="oc-h">${ico(icon)} ${title}</div>${items.map((i) => `<div class="oc-i">${ico(cls === "off" ? "x" : "check")}<span>${esc(i)}</span></div>`).join("")}</div>`;
+      return `<h4>${esc(data.title || "The difference")}</h4>
+        <div class="oc-grid">${col("off", "attacker", "Without MCPShield", data.without || [])}${col("on", "shield-check", "With MCPShield", data.with || [])}</div>
+        ${data.rule ? `<div class="oc-rule">${ico("shield-check")} stopped by <code>${esc(data.rule)}</code></div>` : ""}`;
+    },
+    // Labelled rows revealed one at a time; a value is a string or [[text, class], ...].
+    rows(data) {
+      const val = (v) => (Array.isArray(v) ? v.map(([t, c, i]) => `<span class="${esc(c || "")}">${i ? ico(i) + " " : ""}${esc(t)}</span>`).join("") : esc(v));
+      const rows = (data.rows || []).map((r) => `<div class="rw ${esc(r.cls || "")}"><span class="k">${esc(r.k)}</span><span class="v">${val(r.v)}</span>${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</div>`).join("");
+      return `<h4>${data.icon ? ico(data.icon) : ""} ${esc(data.title || "")}</h4><div class="rws">${rows}</div>`;
+    },
+    // Token bucket for rate limiting.
+    bucket(data) {
+      const toks = Array.from({ length: data.size || 5 }, (_, i) => `<span class="tok" data-i="${i}"></span>`).join("");
+      return `<h4>${ico("timer")} Token bucket <span class="tag mono">${esc(data.key || "")}</span></h4>
+        <div class="bucket-box"><div class="tokens">${toks}</div></div>
+        <div class="b-meta">${esc(data.rate || "")}</div>
+        <div class="b-deny"><span class="badge bad">${ico("ban")} ${esc(data.deny || "-31005 rate limited")}</span></div>`;
     },
   };
   function mark(text, match) {
@@ -281,6 +372,43 @@
     } else if (type === "tools") {
       if (step === "show") tl.fromTo(q(".toolrow"), { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.3, stagger: 0.12 }, pos);
       if (step === "prefix") tl.fromTo(q(".ns"), { opacity: 0, x: -6 }, { opacity: 1, x: 0, duration: 0.3, stagger: 0.1 }, pos);
+    } else if (type === "threat") {
+      if (step === "show") {
+        tl.fromTo(q(".th-num, .th-kicker"), { opacity: 0, y: -6 }, { opacity: 1, y: 0, duration: 0.3, stagger: 0.1 }, pos)
+          .fromTo(q("h3"), { opacity: 0, x: -12 }, { opacity: 1, x: 0, duration: 0.4 }, ">-0.1")
+          .fromTo(q(".th-row"), { opacity: 0, x: 24 }, { opacity: 1, x: 0, duration: 0.45, stagger: 0.55, ease: "power2.out" }, ">")
+          .fromTo(q(".th-row .ic"), { scale: 0.3 }, { scale: 1, duration: 0.4, stagger: 0.55, ease: "back.out(3)" }, "<");
+      }
+    } else if (type === "brain") {
+      if (step === "think") tl.to(q(".w"), { opacity: 1, duration: 0.08, stagger: 0.06 }, pos);
+      if (step === "check") {
+        tl.to(q(".guard"), { opacity: 1, duration: 0.3 }, pos)
+          .fromTo(q(".g-scan"), { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: "power1.inOut", transformOrigin: "0% 50%" })
+          .fromTo(q(".g-res"), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2.5)", transformOrigin: "0% 50%" });
+      }
+      if (step === "act") tl.fromTo(q(".b-act"), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.4 }, pos);
+    } else if (type === "outcome") {
+      if (step === "show") {
+        tl.fromTo(q(".oc"), { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.25 }, pos)
+          .fromTo(q(".off .oc-i"), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.3, stagger: 0.3 }, ">")
+          .fromTo(q(".on .oc-i"), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.3, stagger: 0.3 }, ">")
+          .fromTo(q(".oc-rule"), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)", transformOrigin: "50% 50%" }, ">");
+      }
+    } else if (type === "rows") {
+      const rows = q(".rw");
+      const pick = a.index == null ? rows : [rows[a.index]];
+      if (step === "row") {
+        tl.fromTo(pick, { opacity: 0, x: 16 }, { opacity: 1, x: 0, duration: 0.4, stagger: 0.45 }, pos);
+        const strikes = pick.flatMap((r) => Array.from(r.querySelectorAll(".strike")));
+        if (strikes.length) tl.fromTo(strikes, { opacity: 1 }, { opacity: 0.35, duration: 0.5, delay: 0.3 }, ">");
+      }
+      if (step === "flash") tl.fromTo(pick, { scale: 1 }, { scale: 1.04, duration: 0.18, yoyo: true, repeat: 3, transformOrigin: "0% 50%" }, pos);
+    } else if (type === "bucket") {
+      const toks = q(".tok");
+      const range = toks.slice(a.from || 0, a.to == null ? toks.length : a.to);
+      if (step === "take") tl.to(range, { opacity: 0.12, scale: 0.35, duration: 0.25, stagger: a.stagger || 0.3, ease: "power2.in" }, pos);
+      if (step === "refill") tl.fromTo(range, { opacity: 0.12, scale: 0.35 }, { opacity: 1, scale: 1, duration: 0.4, stagger: 0.3, ease: "back.out(2.5)" }, pos);
+      if (step === "deny") tl.fromTo(q(".bucket-box"), { x: 0 }, { x: 5, duration: 0.05, repeat: 7, yoyo: true }, pos).fromTo(q(".b-deny"), { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2)" }, "<");
     }
   }
 
@@ -293,6 +421,7 @@
     dyn.replaceChildren();
     overlay.replaceChildren();
     packets = {}; ovs = {};
+    resetStatic();
     Object.values(stageEls).forEach((s) => gsap.set(s.glow, { opacity: 0 }));
     Object.entries(nodes).forEach(([, n]) => { n.name.textContent = n.defaultLabel; gsap.set(n.glow, { opacity: 0 }); });
   }
@@ -363,7 +492,7 @@
         break;
       }
       case "chip": {
-        const c = chipEl(a.text, a.bad);
+        const c = chipEl(a.text, a.bad, a.icon);
         const r = routePath(a.route);
         t.set(c, { x: r.start[0], y: r.start[1], opacity: 1 }, pos).to(c, { motionPath: { path: r.d }, duration: a.dur || 1.0, ease: "power1.inOut" }, ">");
         if (a.fade) t.to(c, { opacity: 0, duration: 0.3 });
@@ -388,6 +517,30 @@
       case "wait":
         t.to({}, { duration: a.dur || 0.5 }, pos);
         break;
+      case "mode": {
+        // "off": dim the gateway and open the direct connection; "on": restore it.
+        const off = a.mode === "off";
+        t.to(S.gw, { opacity: off ? 0.14 : 1, duration: 0.7 }, pos)
+          .to(S.bypass, { opacity: off ? 1 : 0, duration: 0.5 }, "<")
+          .to(S.stamp, { opacity: off ? 1 : 0, scale: off ? 1 : 1.5, duration: 0.45, ease: off ? "back.out(2)" : "power1.in", transformOrigin: "50% 50%" }, "<0.2")
+          .to(S.modeOff, { opacity: off ? 1 : 0, duration: 0.4 }, "<")
+          .to(S.modeOn, { opacity: off ? 0 : 1, duration: 0.4 }, "<");
+        if (!off) t.fromTo(S.frame, { opacity: 1 }, { opacity: 0.4, duration: 0.2, yoyo: true, repeat: 3 }, "<");
+        break;
+      }
+      case "attacker": {
+        const show = a.show !== false;
+        t.to(S.attacker, { opacity: show ? 1 : 0, duration: 0.5 }, pos);
+        if (show) t.fromTo(nodes.attacker.glow, { opacity: 0 }, { opacity: 0.6, duration: 0.3, yoyo: true, repeat: 3 }, "<");
+        break;
+      }
+      case "toast": {
+        const g = toastEl(a.anchor, a.text, a.verdict, a.dx, a.dy, a.icon);
+        if (a.id) packets[a.id] = { g };
+        t.fromTo(g, { opacity: 0, scale: 0.5, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, duration: 0.4, ease: "back.out(2.2)" }, pos);
+        if (a.clear !== false) t.to(g, { opacity: 0, duration: 0.3 }, `+=${a.keep || 1.8}`);
+        break;
+      }
       default:
         console.warn("unknown action", a.do);
     }
@@ -402,7 +555,8 @@
     sc.steps.forEach((step, i) => {
       tl.addLabel("s" + i);
       stepTimes.push(tl.duration());
-      (step.actions || []).forEach((a, j) => addAction(tl, a, j === 0 ? "s" + i : (a.with ? "<" : ">")));
+      // `at` places an action explicitly; "@" stands for this step's start ("@+=0.6").
+      (step.actions || []).forEach((a, j) => addAction(tl, a, a.at ? a.at.replace("@", "s" + i) : j === 0 ? "s" + i : (a.with ? "<" : ">")));
       tl.to({}, { duration: step.hold != null ? step.hold : 1.2 });
     });
     tl.timeScale(SPEEDS[Number($("speed").value)]);
@@ -437,7 +591,7 @@
   let reducedTimer = null;
   function setPlayIcon() {
     const playing = (tl && tl.isActive()) || reducedTimer;
-    $("btn-play").textContent = playing ? "⏸" : "▶";
+    $("btn-play").innerHTML = ico(playing ? "pause" : "play");
     $("btn-play").setAttribute("aria-label", playing ? "Pause (space)" : "Play (space)");
   }
   function play() {
@@ -508,9 +662,24 @@
     const names = await (await fetch("/api/scenarios", { credentials: "same-origin" })).json();
     scenarios = await Promise.all(names.map(async (n) => ({ id: n, ...(await (await fetch(`/static/scenarios/${n}.json`)).json()) })));
     const list = $("scenario-list");
+    let group = null;
     scenarios.forEach((sc, i) => {
+      if (sc.group && sc.group !== group) {
+        group = sc.group;
+        const h = document.createElement("li");
+        h.className = "group";
+        h.setAttribute("role", "presentation");
+        h.textContent = group;
+        list.appendChild(h);
+      }
       const li = document.createElement("li");
       li.textContent = sc.title;
+      if (sc.tag) {
+        const tag = document.createElement("span");
+        tag.className = "sc-tag";
+        tag.textContent = sc.tag;
+        li.appendChild(tag);
+      }
       li.tabIndex = 0;
       li.setAttribute("role", "option");
       li.dataset.id = sc.id;
@@ -524,7 +693,7 @@
   }
   function select(i) {
     if (live) setLive(false);
-    document.querySelectorAll("#scenario-list li").forEach((li, j) => li.setAttribute("aria-selected", String(i === j)));
+    document.querySelectorAll("#scenario-list li[role=option]").forEach((li, j) => li.setAttribute("aria-selected", String(i === j)));
     build(scenarios[i]);
     showInspect(scenarios[i].title, scenarios[i].summary || "");
   }

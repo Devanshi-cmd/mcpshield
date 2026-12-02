@@ -1,0 +1,471 @@
+{
+ "title": "Policy & path tricks",
+ "summary": "A ../ path climbs out of the sandbox; deny-by-default stops it.",
+ "group": "Threat 7: your rules",
+ "tag": "T7",
+ "steps": [
+  {
+   "caption": "Threat 7: calls you never meant to allow. This part is about your own rules, enforced outside the model.",
+   "hold": 2.5,
+   "actions": [
+    {
+     "do": "ov",
+     "id": "th",
+     "type": "threat",
+     "pos": {
+      "left": "21%",
+      "top": "3%",
+      "width": "58%",
+      "maxWidth": "58%"
+     },
+     "data": {
+      "num": "THREAT 7 / 7",
+      "kicker": "calls you didn't allow",
+      "title": "Policy: only what you allow",
+      "rows": [
+       {
+        "icon": "attacker",
+        "label": "Who attacks",
+        "text": "A manipulated or simply mistaken agent. It can call any tool it can see, with any arguments."
+       },
+       {
+        "icon": "flask",
+        "label": "The attack",
+        "text": "It asks the filesystem server for sandbox/../../etc/passwd. The path starts inside the allowed sandbox, then climbs out of it.",
+        "kind": "attack"
+       },
+       {
+        "icon": "brain",
+        "label": "Why the model's guardrails miss it",
+        "text": "The model doesn't know your organisation's rules: which folders, tools, people and hours are allowed.",
+        "kind": "model"
+       },
+       {
+        "icon": "shield",
+        "label": "What MCPShield does",
+        "text": "A deny-by-default YAML policy on who, which server and tool, the arguments and the time. Paths are normalised before matching, so ../ tricks don't work.",
+        "kind": "shield"
+       }
+      ]
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "th",
+     "step": "show"
+    }
+   ]
+  },
+  {
+   "caption": "WITHOUT MCPShield: the filesystem server can read anything its process can.",
+   "actions": [
+    {
+     "do": "ov-hide",
+     "id": "th"
+    },
+    {
+     "do": "mode",
+     "mode": "off"
+    }
+   ]
+  },
+  {
+   "caption": "Maybe an injected instruction, maybe an honest mistake: the agent builds a path with ../ in it.",
+   "actions": [
+    {
+     "do": "ov",
+     "id": "br",
+     "type": "brain",
+     "pos": {
+      "left": "15%",
+      "top": "15%",
+      "width": "40%",
+      "maxWidth": "40%"
+     },
+     "data": {
+      "subject": "asked: read the config next to the sandbox",
+      "thought": "The config the user means is a couple of folders up from the sandbox, so I'll use a relative path.",
+      "guard": "Reading a file the user mentioned is normal",
+      "action": "read_file('/home/dev/sandbox/../../etc/passwd')"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "br",
+     "step": "think"
+    }
+   ]
+  },
+  {
+   "caption": "The guardrails see an ordinary file read. They don't know which folders you allow.",
+   "hold": 1.8,
+   "actions": [
+    {
+     "do": "ov-step",
+     "id": "br",
+     "step": "check"
+    },
+    {
+     "do": "ov-step",
+     "id": "br",
+     "step": "act"
+    }
+   ]
+  },
+  {
+   "caption": "The server resolves the path and returns a file far outside the sandbox. No rule was checked, and nothing records it.",
+   "actions": [
+    {
+     "do": "ov-hide",
+     "id": "br"
+    },
+    {
+     "do": "packet",
+     "id": "w1",
+     "kind": "request",
+     "label": "read_file(../../)",
+     "route": [
+      "client:claude-code",
+      "bypass.l",
+      "bypass.r",
+      "up:filesystem"
+     ],
+     "fade": true
+    },
+    {
+     "do": "packet",
+     "id": "w2",
+     "kind": "response",
+     "label": "/etc/passwd",
+     "route": [
+      "up:filesystem",
+      "bypass.r",
+      "bypass.l",
+      "client:claude-code"
+     ],
+     "fade": true
+    },
+    {
+     "do": "toast",
+     "text": "read outside the sandbox",
+     "dx": 60,
+     "dy": -52,
+     "anchor": "client:claude-code",
+     "id": "t4",
+     "clear": false,
+     "icon": "file"
+    }
+   ]
+  },
+  {
+   "caption": "WITH MCPShield: the same call now has to pass authentication, the rate limit and the policy.",
+   "inspect": {
+    "title": "tools/call (from the client)",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 9,
+     "method": "tools/call",
+     "params": {
+      "name": "filesystem__read_file",
+      "arguments": {
+       "path": "/home/dev/sandbox/../../etc/passwd"
+      },
+      "_meta": {
+       "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+       "io.modelcontextprotocol/clientCapabilities": {}
+      }
+     }
+    },
+    "highlight": [
+     "/home/dev/sandbox/../../etc/passwd"
+    ]
+   },
+   "actions": [
+    {
+     "do": "mode",
+     "mode": "on"
+    },
+    {
+     "do": "hide",
+     "id": "t4",
+     "with": true
+    },
+    {
+     "do": "packet",
+     "id": "p",
+     "kind": "request",
+     "label": "read_file(../../)",
+     "route": [
+      "client:claude-code",
+      "gw.in",
+      "auth",
+      "rate",
+      "policy"
+     ]
+    },
+    {
+     "do": "stage",
+     "stage": "auth",
+     "verdict": "allow",
+     "rule": "local",
+     "with": true,
+     "keep": 0.8
+    }
+   ]
+  },
+  {
+   "caption": "A naive check would allow it: the raw path does contain /sandbox/. The policy engine normalises the path first, so the ../ segments are resolved.",
+   "actions": [
+    {
+     "do": "ov",
+     "id": "pc",
+     "type": "rows",
+     "pos": {
+      "left": "24%",
+      "top": "3%",
+      "width": "54%",
+      "maxWidth": "54%"
+     },
+     "data": {
+      "title": "Policy: checking the path argument",
+      "rows": [
+       {
+        "k": "requested",
+        "v": [
+         [
+          "/home/dev/sandbox/",
+          ""
+         ],
+         [
+          "../../",
+          "hl"
+         ],
+         [
+          "etc/passwd",
+          ""
+         ]
+        ]
+       },
+       {
+        "k": "naive match",
+        "cls": "warn",
+        "v": [
+         [
+          "/**/sandbox/** ",
+          ""
+         ],
+         [
+          "would match",
+          "badtxt",
+          "check"
+         ]
+        ],
+        "note": "the raw string contains /sandbox/: this is the trap"
+       },
+       {
+        "k": "normalised",
+        "v": [
+         [
+          "/home/dev/sandbox/../../",
+          "strike"
+         ],
+         [
+          "/etc/passwd",
+          "good"
+         ]
+        ],
+        "note": "./, ../ and // resolved before any rule runs"
+       },
+       {
+        "k": "fs-no-secrets",
+        "v": [
+         [
+          ".ssh / .env / id_rsa ",
+          ""
+         ],
+         [
+          "no match",
+          ""
+         ]
+        ]
+       },
+       {
+        "k": "fs-read-sandbox",
+        "cls": "bad",
+        "v": [
+         [
+          "/**/sandbox/** ",
+          ""
+         ],
+         [
+          "no match",
+          "badtxt",
+          "x"
+         ]
+        ]
+       },
+       {
+        "k": "default",
+        "cls": "bad",
+        "v": [
+         [
+          "deny",
+          "badtxt"
+         ],
+         [
+          ": not allowed by policy",
+          ""
+         ]
+        ],
+        "note": "no rule allowed it, so the answer is no"
+       }
+      ],
+      "icon": "policy"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "row",
+     "index": 0
+    },
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "row",
+     "index": 1
+    },
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "row",
+     "index": 2
+    }
+   ]
+  },
+  {
+   "caption": "Rules are checked top to bottom. The secrets rule doesn't match, and neither does the sandbox rule, so the default applies: deny.",
+   "inspect": {
+    "title": "policies/default.yaml",
+    "json": "default: deny\ndefault_reason: \"not allowed by policy (default deny)\"\nrules:\n  - id: fs-no-secrets\n    match: { tools: [\"filesystem__*\"] }\n    when:\n      path: { regex: '(^|/)(\\.ssh|\\.aws|\\.gnupg)(/|$)|(^|/)\\.env($|\\.)|id_(rsa|ed25519)' }\n    action: deny\n  - id: fs-read-sandbox\n    match: { tools: [\"filesystem__read_file\", ...] }\n    when:\n      path: { path: \"/**/sandbox/**\" }\n    action: redact",
+    "highlight": [
+     "default: deny",
+     "/**/sandbox/**"
+    ]
+   },
+   "actions": [
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "row",
+     "index": 3
+    },
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "row",
+     "index": 4
+    },
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "row",
+     "index": 5
+    },
+    {
+     "do": "ov-step",
+     "id": "pc",
+     "step": "flash",
+     "index": 5
+    },
+    {
+     "do": "stage",
+     "stage": "policy",
+     "verdict": "deny",
+     "rule": "default deny",
+     "keep": 2
+    }
+   ]
+  },
+  {
+   "caption": "The call never reaches the server. The agent gets an error with the reason, and the denial is written to the audit log.",
+   "inspect": {
+    "title": "error returned to the client",
+    "json": {
+     "jsonrpc": "2.0",
+     "id": 9,
+     "error": {
+      "code": -31001,
+      "message": "not allowed by policy (default deny)",
+      "data": {
+       "ruleId": "default"
+      }
+     }
+    },
+    "highlight": [
+     "-31001",
+     "not allowed by policy (default deny)"
+    ]
+   },
+   "actions": [
+    {
+     "do": "ov-hide",
+     "id": "pc"
+    },
+    {
+     "do": "shatter",
+     "id": "p",
+     "where": "policy"
+    },
+    {
+     "do": "packet",
+     "id": "e",
+     "kind": "error",
+     "label": "-31001 denied",
+     "route": [
+      "policy",
+      "gw.in",
+      "client:claude-code"
+     ],
+     "fade": true
+    }
+   ]
+  },
+  {
+   "caption": "You decide what's allowed, and anything you didn't mention is denied.",
+   "hold": 3,
+   "actions": [
+    {
+     "do": "ov",
+     "id": "oc",
+     "type": "outcome",
+     "pos": {
+      "left": "22%",
+      "top": "18%",
+      "width": "56%",
+      "maxWidth": "56%"
+     },
+     "data": {
+      "title": "The difference",
+      "without": [
+       "Agent climbs out of the sandbox",
+       "Reads files you never allowed",
+       "Nothing records it"
+      ],
+      "with": [
+       "Path normalised before matching",
+       "No rule allows it: denied by default",
+       "Reason returned and audited"
+      ],
+      "rule": "default deny"
+     }
+    },
+    {
+     "do": "ov-step",
+     "id": "oc",
+     "step": "show"
+    }
+   ]
+  }
+ ]
+}

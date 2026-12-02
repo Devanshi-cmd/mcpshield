@@ -370,8 +370,14 @@ class DashboardConfig(_Strict):
     host: str = "127.0.0.1"
     port: int = Field(default=8766, ge=1, le=65535)
     #: Access token for the dashboard (it can approve calls). Default: a new
-    #: random token at each start, printed in the log as a login URL.
+    #: random token at each start, printed in the log as a login URL. May be
+    #: written as ``${VAR}`` so the secret stays out of the YAML file.
     token: SecretStr | None = None
+
+    @field_validator("token", mode="before")
+    @classmethod
+    def _expand_token(cls, v: Any, info: ValidationInfo) -> Any:
+        return None if v is None else _expand_secret(str(v), info, "dashboard.token")
 
 
 class ShieldConfig(_Strict):

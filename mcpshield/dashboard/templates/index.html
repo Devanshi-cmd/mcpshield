@@ -9,27 +9,27 @@
 
 {% if tab == "live" %}
 <section class="card">
-  <div class="card-head"><h2>Live feed</h2><span class="live-dot" id="live-status">connecting…</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Live feed</h2><span class="live-dot" id="live-status">connecting…</span></div>
   <div id="feed" hx-get="/fragments/feed" hx-trigger="load" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "approvals" %}
 <section class="card">
-  <div class="card-head"><h2>Approval queue</h2><span class="muted">calls held by <code>require_approval</code> rules, and changed or flagged tools</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-approval"/></svg>Approval queue</h2><span class="muted">calls held by <code>require_approval</code> rules, and changed or flagged tools</span></div>
   <div id="approvals" hx-get="/fragments/approvals" hx-trigger="load, every 2s" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "detections" %}
 <section class="card">
-  <div class="card-head"><h2>Detections</h2><span class="muted">what the detectors found, with the evidence</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-radar"/></svg>Detections</h2><span class="muted">what the detectors found, with the evidence</span></div>
   <div hx-get="/fragments/detections" hx-trigger="load, every 5s" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "upstreams" %}
 <section class="card">
-  <div class="card-head"><h2>Upstream health</h2><span class="muted">per client connection, refreshed every few seconds</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-server"/></svg>Upstream health</h2><span class="muted">per client connection, refreshed every few seconds</span></div>
   <div hx-get="/fragments/upstreams" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
 </section>
 {% elif tab == "usage" %}
 <section class="card">
-  <div class="card-head"><h2>Usage by client</h2><span class="muted">calls per minute, last hour</span></div>
+  <div class="card-head"><h2><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>Usage by client</h2><span class="muted">calls per minute, last hour</span></div>
   <div hx-get="/fragments/usage" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
 </section>
 {% endif %}

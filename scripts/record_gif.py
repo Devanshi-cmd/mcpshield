@@ -30,7 +30,7 @@ FPS = 10
 
 
 def main() -> None:
-    scenarios = sys.argv[1:] or ["02-tool-poisoning", "05-response-injection"]
+    scenarios = sys.argv[1:] or ["02-tool-poisoning"]
     tmp = Path(tempfile.mkdtemp())
     state = DashboardState(parse_config({"upstreams": {}}, environ={}), AuditLog(tmp / "a.db"), StateStore(tmp / "s.db"), token="rec")
     srv = uvicorn.Server(uvicorn.Config(create_app(state), port=18797, log_level="warning"))
@@ -45,7 +45,7 @@ def main() -> None:
         b = p.chromium.launch(executable_path=exe)
         page = b.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=1)
         page.goto("http://127.0.0.1:18797/how?token=rec")
-        page.wait_for_function("document.getElementById('how').dataset.loaded === '9'")
+        page.wait_for_function("Number(document.getElementById('how').dataset.loaded) > 0")
         box = page.locator(".how-stage").bounding_box()
         assert box is not None
         clip = {"x": box["x"], "y": box["y"], "width": box["width"], "height": min(box["height"], 760)}

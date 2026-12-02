@@ -19,10 +19,16 @@ Then open the URL in a browser at 1280×800, in light or dark theme.
   servers as tools; MCPShield sits in the middle and looks like one server.*
   Point at the namespace prefixes when `tools/list` comes back.
 - Pick **2 Tool poisoning**. Step with **→**:
-  1. "This calculator looks harmless…"
-  2. Show the invisible characters being revealed and the base64 being decoded.
-  3. The rule lights up.
-  4. The tool slides into quarantine.
+  1. The threat card: who attacks, the attack, why the model's own guardrails
+     miss it, and what MCPShield does.
+  2. **Without MCPShield**: the gateway switches off, the model's reasoning
+     appears, its guardrails pass the plan, and the SSH key reaches the attacker.
+  3. **With MCPShield**: the invisible characters are revealed and the base64
+     is decoded.
+  4. The rule lights up and the tool slides into quarantine.
+  5. The before/after card.
+- Threats 3–7 follow the same pattern. **8 Policy & path tricks** and
+  **9 Rate limits** show the operator's own rules.
 - Click a packet or a stage to show the inspector.
 
 ## 2. The attack, for real (0:40–2:30), terminal 2
@@ -55,7 +61,7 @@ sqlite3 .mcpshield/audit.db "UPDATE audit SET outcome='allowed' WHERE seq=5"
 uv run mcpshield audit verify      # ✗ TAMPERED at record #5
 ```
 
-Close with the **9 Audit hash chain** scenario turning red.
+Close with the **11 Audit hash chain** scenario turning red.
 
 ## Backup (no API key)
 
