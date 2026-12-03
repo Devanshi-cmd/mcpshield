@@ -13,7 +13,7 @@ MCPShield protects you from, and **Threat model** for what it doesn't.
 | [POLICY.md](POLICY.md) | Operators | The policy language: matching, argument constraints, actions, testing |
 | [DETECTORS.md](DETECTORS.md) | Operators, security | Each detector, its rule ids, and how it scores |
 | [CLI.md](CLI.md) | Operators | Every `mcpshield` command and option |
-| [DASHBOARD.md](DASHBOARD.md) | Operators | Each tab, approvals, How it works and live mode, endpoints, writing scenarios |
+| [DASHBOARD.md](DASHBOARD.md) | Operators | Each tab, approvals, How it works and live mode, the public *Tested against* page, read-only showcase mode, endpoints, writing scenarios |
 | [OPERATIONS.md](OPERATIONS.md) | Operators | Deployment (stdio, HTTP, TLS, Docker), auth, data files, audit log format and anchoring, monitoring, tuning, hardening |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Everyone | Error codes, common problems, FAQ |
 
@@ -27,3 +27,4 @@ MCPShield protects you from, and **Threat model** for what it doesn't.
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Repository layout, architecture, tests, how to add rules, scenarios and attacks |
 | [DEMO_SCRIPT.md](DEMO_SCRIPT.md) | A four-minute guided demo |
 | [../attacks/README.md](../attacks/README.md) | The attack lab |
+| [../bench/wild/README.md](../bench/wild/README.md) | The in-the-wild corpus: 24 published MCP attacks replayed against the gateway, and 277 real tools checked for false alarms |

@@ -92,6 +92,59 @@ stdio server is a process with your user's rights. Run such servers in
 their own container and connect to them over HTTP, or run the whole
 gateway in a container with only the files it needs.
 
+### 4. A public, read-only showcase
+
+To show MCPShield to people (a portfolio, a talk), run a **separate**
+dashboard on demo data, with `dashboard.public: true`. Visitors can look
+at every page; only the token holder can act. Never point a public
+dashboard at a real gateway's databases.
+
+```yaml
+# mcpshield.showcase.yaml
+version: 1
+upstreams: {}
+audit: {db_path: .mcpshield-showcase/audit.db}
+state: {db_path: .mcpshield-showcase/state.db}
+dashboard:
+  host: 127.0.0.1
+  port: 8790
+  token: ${MCPSHIELD_DASHBOARD_TOKEN}
+  public: true
+  public_url: https://mcpshield.example.com
+```
+
+Fill it by replaying the published attacks (no model, no API key, about
+a minute), then serve it:
+
+```bash
+mcpshield bench wild --record .mcpshield-showcase
+mcpshield dashboard -c mcpshield.showcase.yaml
+```
+
+Put it behind a TLS reverse proxy. The dashboard accepts the
+`public_url` host and origin, so the proxy can pass them through:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8790;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_buffering off;              # the live feed is server-sent events
+    proxy_read_timeout 1h;
+}
+```
+
+The header counters cover 24 hours, so refresh the data on a schedule.
+With systemd, a oneshot service running the `--record` command above
+(`Nice=10`) and a timer with `OnCalendar=hourly` and `Persistent=true`
+is enough. Each run adds about 90 audit records and cleans up its
+temporary lab folders.
+
+Before launch, check from outside: pages return 200 without the token,
+any POST returns 401, and the responses carry the
+Content-Security-Policy. Add `X-Robots-Tag: noindex` at the proxy while
+it is still a preview.
+
 ## Authentication choices
 
 | client | method | notes |
@@ -115,6 +168,7 @@ Upstream credentials are completely separate:
 | `.mcpshield/audit.db` (+ `-wal`, `-shm`) | Hash-chained audit log | yes |
 | `.mcpshield/state.db` | Approvals, tool pins, upstream health | yes (the pins are your approved tool definitions) |
 | `.mcpshield/llm_cache.db` | Cached LLM verdicts | no (a cache) |
+| `.mcpshield-showcase/` | Demo audit and state for a showcase dashboard (only if you run one) | no (regenerate with `bench wild --record`) |
 
 Make sure `.mcpshield/` is not world-readable. Even redacted, audit
 records show what your agents did.
@@ -242,6 +296,7 @@ A new database starts a new chain. Keep the anchor of the old one.
 - [ ] HTTP beyond loopback is behind TLS. `allowed_origins` is empty, or exact.
 - [ ] Each HTTP client has its own API key (or uses OAuth); old keys are removed.
 - [ ] The dashboard is on loopback (use an SSH tunnel), or behind TLS with a configured token.
+- [ ] `dashboard.public` is off, except on a separate showcase dashboard with its own demo databases.
 - [ ] `.mcpshield/` is private to the gateway's user, and backed up.
 - [ ] The audit head hash is anchored off-host on a schedule.
 - [ ] `require_approval` covers destructive tools: writes, deletes, payments, sends.

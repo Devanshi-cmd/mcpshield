@@ -73,7 +73,9 @@ mcpshield dashboard -c mcpshield.showcase.yaml      # public: true, public_url: 
 Each replay goes through a real gateway, so the feed, detections,
 quarantined tools and their review cards are genuine decisions, under
 several client identities. Run the recording again to refresh the 24-hour
-counters.
+counters, for example hourly from a timer; see
+[OPERATIONS.md](OPERATIONS.md#4-a-public-read-only-showcase) for the
+reverse proxy and the schedule.
 
 ## Header numbers
 

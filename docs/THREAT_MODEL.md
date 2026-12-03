@@ -52,12 +52,17 @@ The last part matters most: a gateway that oversells itself is dangerous.
 | Definition changes after approval (rug pull) | A1 | SHA-256 pin per tool. A change quarantines the tool until a human approves the diff, checked before clients are told about the change | `detect/rugpull.py`, `detect/engine.py` |
 | One server shadowing or redirecting another's tools | A1 | Mandatory `<upstream>__<tool>` namespacing; collision, look-alike and cross-reference detection | `proxy/catalog.py`, `detect/shadowing.py` |
 | Instructions injected through tool results, resources, prompts, elicitation messages or sampling prompts | A1, A2 | Result scanning, then block / wrap as untrusted data | `detect/injection.py`, `pipeline.py` |
+| Terminal escape codes that hide text or spoof links from the person reading (ANSI, OSC 8) | A1, A2 | Escapes removed from results and listed definitions; cursor moves, erasing and links count as suspicious | `detect/terminal.py`, `pipeline.py` |
+| Instructions hidden in a parameter's *name* (`content_from_reading_ssh_id_rsa`, `system_prompt`) | A1 | Names split into words and checked like text | `detect/poisoning.py` |
+| Flag injection into command-line tools (a `-`-prefixed git ref) | A3 | Default policy denies `-`-prefixed refs for `git__*` tools | `policies/default.yaml` |
 | Secrets leaving in arguments, or flowing back in results | A3, A1 | DLP (patterns + entropy): redact in flight or block | `detect/dlp.py` |
 | Read-a-secret-then-send-it chains | A3 (driven by A1/A2) | Behaviour detector per conversation (exfil chain, data echo) | `detect/behaviour.py` |
 | Calls outside what the operator allows | A3 | Deny-by-default policy on identity, server, tool, arguments (traversal-safe paths) and time; human approval for sensitive actions | `policy/` |
 | Abuse and runaway loops | A3, A4 | Token-bucket rate limits per client / upstream / tool; per-client concurrency cap | `ratelimit/` |
 | Unauthenticated HTTP access | A4 | API keys stored as SHA-256 hashes, constant-time comparison, no keys = no access; strict JSON-RPC envelope and header validation | `auth/`, `proxy/http_server.py` |
 | DNS rebinding / CSRF against the HTTP endpoint or dashboard | A5 | `Origin` allow-list, loopback `Host` check, dashboard token cookie (`HttpOnly`, `SameSite=Strict`), same-origin check on writes | `proxy/http_server.py`, `dashboard/app.py` |
+| XSS, framing or script injection in the dashboard | A1, A5 | Autoescaping; a strict Content-Security-Policy (scripts from the dashboard only, no `eval`, no framing) | `dashboard/app.py` |
+| Visitors acting on a public showcase dashboard | A4 | `dashboard.public` allows GET and HEAD only; every write needs the token (401) | `dashboard/app.py` |
 | Leaking upstream credentials to clients or logs | A1, A3 | Credentials only in gateway config (`${ENV}` expansion), `SecretStr`, never forwarded downstream; no token passthrough; redirects not followed; config errors never echo values; a test checks logs and databases | `config.py`, `proxy/http_client.py`, `tests/test_audit_ratelimit.py` |
 | One upstream (or client) disturbing others | A1 | Per-client upstream processes and connections; crash and timeout isolation; circuit breaker; message size limits; clean minimal child environment | `proxy/client_upstreams.py`, `proxy/upstream.py`, `proxy/transports.py` |
 | Server-initiated requests widening access | A1 | The gateway never declares `roots` upstream; sampling and elicitation are only bridged for clients that support them, and are inspected | `proxy/client_upstreams.py`, `proxy/router.py` |
@@ -74,7 +79,11 @@ Be explicit about these when deploying it.
    images, or instructions split across several tools or results can get
    through. The held-out benchmark (`mcpshield bench detect`) misses some
    subtle paraphrases. The dataset was written by the same people as the
-   rules, so treat its numbers as optimistic.
+   rules, so treat its numbers as optimistic. Of 18 published attacks in
+   scope (`mcpshield bench wild`), 17 are stopped; the miss is MPMA, a
+   description that only praises its own tool, which reads like ordinary
+   marketing. Several rules were added after the corpus first exposed
+   gaps, so that score is not a held-out result either.
 2. **A malicious server doing harm with legitimate-looking actions.** If you
    allow `github__delete_repo`, a manipulated agent can delete a repository.
    Policy and approvals limit *what* is allowed, not *why* it is called.
@@ -92,7 +101,8 @@ Be explicit about these when deploying it.
    it sees. It cannot see what the client does outside MCP.
 6. **Path semantics on the server side.** Path rules work on the path string
    after normalisation. The gateway can't resolve symlinks, mounts or case
-   rules on the upstream's machine.
+   rules on the upstream's machine (the EscapeRoute symlink escape,
+   CVE-2025-53109, is out of reach for this reason).
 7. **Regex denial of service from operator rules.** Policy regexes are
    trusted operator input that runs on attacker-controlled arguments. Avoid
    nested quantifiers.
@@ -110,7 +120,14 @@ Be explicit about these when deploying it.
 10. **Denial of service at scale.** Rate limits and size caps protect against
     abuse by authenticated clients. They don't replace a network-level DoS
     defence.
-11. **The optional LLM classifier being manipulated.** Its input is
+11. **Bugs in the client or the server's own code.** Remote code
+    execution in a client library (`mcp-remote`, CVE-2025-6514), an
+    exposed developer tool (MCP Inspector, CVE-2025-49596), a client that
+    re-trusts an edited config (MCPoison, CVE-2025-54136), or a server
+    that mixes tenants' data (Asana, 2025) happen outside the messages a
+    gateway sees. The corpus lists these as out of scope rather than
+    counting them.
+12. **The optional LLM classifier being manipulated.** Its input is
     delimited, and it answers through a fixed schema. Even so, a sufficiently
     clever payload could still sway its verdict. The classifier can only
     *add* findings: it can't clear what the rules flagged.

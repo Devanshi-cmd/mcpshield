@@ -177,3 +177,5 @@ uv run mcpshield scan mcpshield.yaml      # or any client's .mcp.json
   audit anchoring.
 - [THREAT_MODEL.md](THREAT_MODEL.md): what it does **not** protect
   against.
+- [bench/wild/README.md](../bench/wild/README.md): the published attacks
+  it was tested against (`mcpshield bench wild`).

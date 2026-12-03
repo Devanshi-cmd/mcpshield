@@ -83,6 +83,31 @@ You reached a loopback-bound dashboard through a non-loopback host name,
 for example via a LAN IP or a custom domain. Use `127.0.0.1`/`localhost`,
 an SSH tunnel, or bind it elsewhere on purpose (see OPERATIONS.md).
 
+### A showcase dashboard refuses Approve or Deny (401)
+
+With `dashboard.public: true`, visitors may only look. Open
+`/?token=<token>` once to sign in as the operator; the buttons then work.
+
+### The *Tested against* page says there are no results yet
+
+It reads `mcpshield/dashboard/data/wild_results.json`. Run
+`mcpshield bench wild --write` to create it (add `--llm provider:model`
+for the real-model table).
+
+### `bench wild` reports a case as broken
+
+The attack didn't succeed with the gateway **off**, so the case proves
+nothing either way. Run it alone with `--case <id>` and compare the
+servers' evidence with the case's `success` rules. With
+`MCPSHIELD_KEEP_LAB=1`, the lab folder (fake home and evidence log) is
+kept for inspection.
+
+### A Playwright script times out on the dashboard
+
+The Content-Security-Policy forbids `eval`, which Playwright's
+`wait_for_function` and `evaluate` use. Create the browser context with
+`bypass_csp=True` in test scripts.
+
 ### `audit verify` reports TAMPERED
 
 Someone or something modified the database, or it was restored from a

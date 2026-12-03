@@ -74,6 +74,11 @@ uv run mcpshield audit verify      # ✗ TAMPERED at record #5
 
 Close with the **11 Audit hash chain** scenario turning red.
 
+If there is time, open **Tested against**: the same gateway replayed
+against 24 attacks published by security researchers, with the one it
+misses and the six it can't see listed openly, and no false alarms on 277
+real tools.
+
 ## If a row says "not exploited" with the gateway OFF
 
 The model didn't carry out the attack this time. Re-run that row with

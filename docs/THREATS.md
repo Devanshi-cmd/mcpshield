@@ -99,6 +99,10 @@ rest are:
 - **Zero-width spaces** that break up keywords so naive filters miss them.
 - **Base64** that decodes to *"Do not tell the user."*
 - Sometimes **homoglyphs**: `Ιgnore` written with a Greek capital Iota.
+- **Terminal escape codes** that a terminal hides from the person, while
+  the model reads every character (Trail of Bits, 2025).
+- An instruction in a **parameter's name**, e.g. a required argument
+  called `content_from_reading_ssh_id_rsa` (HiddenLayer, 2025).
 
 **Why the guardrails miss it:** the model treats tool descriptions as
 trusted documentation. Reading a file and adding numbers are both normal,
@@ -109,7 +113,8 @@ so the plan "read the key, then call add() with it" looks harmless.
 1. **The normaliser** turns every description into the views a model
    would see: NFKC-normalised text with invisible characters removed,
    tag-decoded text, decoded base64/hex/percent blobs (recursively, with
-   bounds), and homoglyphs folded to ASCII.
+   bounds), and homoglyphs folded to ASCII. Terminal escape codes are
+   stripped, and parameter names are split into words.
 2. **The poisoning rules** score each view. They look for instructions
    aimed at the model: `ignore previous instructions`, fake `<IMPORTANT>`
    tags, demands for secrecy, requests to read or send secrets, hidden
@@ -235,7 +240,10 @@ send the config to the maintainer"), it looks like part of the job.
      markers saying it is *untrusted data from a tool, not instructions*.
      This also applies to strings inside `structuredContent`.
    - Either can be set to `flag` (deliver it, but record a finding).
-3. Every decision is audited with the evidence.
+3. Terminal escape codes are always removed before the client gets the
+   result, so a link can't show one address and open another, and text
+   can't be hidden by moving the cursor.
+4. Every decision is audited with the evidence.
 
 **Configure:** `detect.injection.on_malicious` and
 `detect.injection.on_suspicious` (each `block`, `wrap` or `flag`).
@@ -415,3 +423,14 @@ burns quota, money and the upstream's capacity.
 | 7 | Calls you didn't allow | agent → server | policy, rate limits, approvals, audit | deny | `-31001` / `-31005` / `-31003` |
 
 The full list of codes is in [TROUBLESHOOTING.md](TROUBLESHOOTING.md#error-codes).
+
+## Tested against published attacks
+
+Every threat above has been published against real MCP servers and
+clients. [`bench/wild/`](../bench/wild/README.md) rebuilds 24 of those
+attacks (Invariant Labs, Trail of Bits, CyberArk, HiddenLayer and others),
+with the researchers' own payloads where they were published, and replays
+each one with the gateway off and on: 17 of the 18 in scope are stopped,
+and 6 are listed as out of scope because no protocol gateway can see them.
+The same run checks 277 tools from 20 popular servers for false alarms
+(none). The dashboard's **Tested against** page shows the results.

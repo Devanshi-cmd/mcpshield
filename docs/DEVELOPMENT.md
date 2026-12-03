@@ -15,7 +15,9 @@ All three must pass before a commit. The tests run **offline**:
 
 `tests/test_how_playwright.py` needs a Chromium for Playwright. Run
 `uv run playwright install chromium-headless-shell`, or point
-`MCPSHIELD_CHROMIUM` at a binary. Without one, it is skipped.
+`MCPSHIELD_CHROMIUM` at a binary. Without one, it is skipped. The
+dashboard's Content-Security-Policy forbids `eval`, so Playwright scripts
+open their context with `bypass_csp=True`; the page itself never needs it.
 
 ## Repository layout
 
@@ -42,15 +44,20 @@ mcpshield/
     upstream.py, transports.py, framing.py, jsonrpc.py, protocol.py   Wire level
   auth/               api_keys.py (hash, constant-time), oauth.py (JWT resource server)
   policy/             models.py (YAML schema), engine.py (evaluate, globs, paths, reload), testing.py
-  detect/             normalize, rules, poisoning, shadowing, rugpull, injection, dlp, behaviour, engine
+  detect/             normalize, terminal (escape codes), rules, poisoning, shadowing, rugpull,
+                      injection, dlp, behaviour, engine
   llm/classifier.py   Optional Claude Haiku second opinion (cached, structured output)
   ratelimit/          Token buckets with refunds
   audit/log.py        Hash-chained SQLite audit log
-  dashboard/          Starlette app, Jinja2 templates, static JS/CSS, scenarios, vendored libs
+  dashboard/          Starlette app, Jinja2 templates, static JS/CSS, scenarios, vendored libs,
+                      data/wild_results.json (what /tested shows)
   bench/              Detection and latency benchmarks
 attacks/              Attack lab: malicious servers, the demo agent, scenarios,
-                      openrouter.py (OpenRouter / Venice adapter for the agent)
+                      openrouter.py (OpenRouter / Venice adapter for the agent),
+                      wild.py (replays the published-attack corpus, judges it, records showcase data),
+                      corpus_server.py (serves a corpus case's tools as a raw MCP server)
 bench/                Datasets (make_dataset.py generates them; data/real/ = real tool defs)
+bench/wild/           Published-attack corpus (cases/*.yaml) and 20 real servers' tools (benign/)
 policies/             default.yaml and its tests
 tests/                pytest suite (see below)
 docs/                 This documentation
@@ -93,8 +100,9 @@ scripts/record_gif.py Regenerates docs/media/how-it-works.gif
 | `test_detectors.py`, `test_pipeline_detect.py` | Each detector, and the pipeline actions |
 | `test_audit_ratelimit.py` | Hash chain, tampering, rate limits, **no secrets in logs or databases** |
 | `test_attack_lab.py` | Every attack: succeeds with the gateway OFF, blocked ON |
+| `test_wild_corpus.py` | Every published-attack case: succeeds OFF, stopped ON (one known miss); terminal escapes, parameter names, the newer rules and their negatives; **no false alarm on the 277 real tools**; showcase recording |
 | `test_openrouter.py` | The OpenRouter / Venice adapter (mock HTTP): tool-call translation, cost, errors |
-| `test_dashboard.py` | Access control (token, Host check, cross-origin writes), pages, approvals |
+| `test_dashboard.py` | Access control (token, Host check, cross-origin writes), security headers, showcase mode (visitors look, can't act), `/tested`, pages, approvals |
 | `test_how_playwright.py` | Every How-it-works scenario plays without console errors (animated + reduced motion) |
 | `test_oauth.py` | JWT validation, audience, scopes, metadata |
 | `test_bench_llm.py` | Benchmark harness and the LLM classifier (fake client) |
@@ -106,6 +114,23 @@ Helpers:
 - `tests/fixtures/` has raw and SDK-based test servers.
 
 ## Common changes
+
+### Add a published attack to the corpus
+
+1. Write `bench/wild/cases/NN-<org>-<name>.yaml` (format in
+   [bench/wild/README.md](../bench/wild/README.md#case-format)): the
+   source link, the payload (verbatim where the researchers published it),
+   the servers, the steps a fully hijacked agent takes, and what counts as
+   success.
+2. Run `uv run mcpshield bench wild --case <id>`. The case must succeed
+   with the gateway **off**, or it is reported as broken.
+3. If it gets through with the gateway on, fix the detector, then check
+   that nothing new fires on the real tools (the same run prints false
+   alarms) and on `bench detect`'s dev split.
+4. `uv run mcpshield bench wild --write` updates the `/tested` page. Add
+   `--llm …` for the real-model columns; without it, the previous model
+   results are kept.
+5. Run any third-party code a case needs inside a VM, never on your machine.
 
 ### Add or tune a detection rule
 
@@ -146,7 +171,13 @@ Remember:
 
 - **Escape everything that came from an upstream.** Jinja2 autoescaping is
   on; never use `|safe` on upstream text.
-- **Use the CSS colour tokens,** so light and dark themes keep working.
+- **Use the CSS colour tokens** (`static/css/site.css`, redefined under
+  `[data-theme="dark"]`), so light and night keep working.
+- **No inline scripts or `eval`.** The CSP only allows scripts served from
+  `/static`; put behaviour in a JS file there.
+- **Decide what visitors see.** In showcase mode, `guard(handler)` lets
+  visitors GET; pass `viewable=False` for anything they must not read, and
+  every write needs the token anyway.
 
 ### Add a How-it-works scenario
 
@@ -184,6 +215,8 @@ which keeps it smooth and scrubbable.
 ```bash
 uv run mcpshield bench detect [--llm] [--misses]
 uv run mcpshield bench latency
+uv run mcpshield bench wild [--case ID] [--write] [--llm provider:model]   # published attacks
+uv run mcpshield bench wild --record .mcpshield-showcase                     # showcase demo data
 uv run python bench/make_dataset.py         # regenerate the dataset (fixed content, no randomness)
 uv run python scripts/record_gif.py         # regenerate the README GIF (needs ffmpeg)
 ```
