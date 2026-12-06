@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import hashlib
 import hmac
 import html
 import json
@@ -127,7 +128,16 @@ def build_templates() -> Environment:
     env.filters["highlight"] = _highlight
     env.filters["pretty"] = _json
     env.globals["version"] = __version__
+    env.globals["asset"] = _asset
     return env
+
+
+@functools.cache
+def _asset(path: str) -> str:
+    """Link to a static file with a fingerprint of its contents, so browsers
+    fetch the new copy after an update instead of reusing a cached old one."""
+    digest = hashlib.sha256((HERE / "static" / path).read_bytes()).hexdigest()[:10]
+    return f"/static/{path}?v={digest}"
 
 
 # --------------------------------------------------------------------------- data

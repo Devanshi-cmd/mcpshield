@@ -54,5 +54,5 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
-{% if tab not in ("approvals", "detections", "upstreams", "usage") %}<script src="/static/js/feed.js" defer></script>{% endif %}
+{% if tab not in ("approvals", "detections", "upstreams", "usage") %}<script src="{{ asset('js/feed.js') }}" defer></script>{% endif %}
 {% endblock %}

@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}MCPShield{% endblock %}</title>
 <meta name="description" content="{% block description %}MCPShield: a security gateway for AI agents' tools (MCP). It inspects every message and blocks tool poisoning, rug pulls, prompt injection and data theft.{% endblock %}">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<script src="/static/js/theme.js"></script>
-<link rel="stylesheet" href="/static/css/site.css">
-<link rel="stylesheet" href="/static/css/app.css">
-<script src="/static/vendor/htmx.min.js" defer></script>
+<link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
+<script src="{{ asset('js/theme.js') }}"></script>
+<link rel="stylesheet" href="{{ asset('css/site.css') }}">
+<link rel="stylesheet" href="{{ asset('css/app.css') }}">
+<script src="{{ asset('vendor/htmx.min.js') }}" defer></script>
 {% block head %}{% endblock %}
 </head>
 <body>
@@ -17,7 +17,7 @@
 <header class="site-header">
   <div class="site-header-inner">
     <a class="brand" href="/">
-      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path class="shade" d="M16 3.48c-2.88 1.68-6 2.52-8.88 2.76v7.68c0 5.76 3.72 10.68 8.88 12.6z"/><path class="crest" d="M16 3.48c-2.88 1.68-6 2.52-8.88 2.76v7.68c0 5.76 3.72 10.68 8.88 12.6 5.16-1.92 8.88-6.84 8.88-12.6V6.24C22 6 18.88 5.16 16 3.48z"/></svg></span>
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path class="shade" d="M16 4.63c-2.59 1.51-5.4 2.27-7.99 2.49v6.91c0 5.18 3.35 9.61 7.99 11.34z"/><path class="crest" fill="none" d="M16 4.63c-2.59 1.51-5.4 2.27-7.99 2.49v6.91c0 5.18 3.35 9.61 7.99 11.34 4.64-1.73 7.99-6.16 7.99-11.34V7.12C21.4 6.9 18.59 6.14 16 4.63z"/></svg></span>
       MCPShield
     </a>
     <nav aria-label="Main">

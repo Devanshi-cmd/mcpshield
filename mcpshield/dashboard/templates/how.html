@@ -2,10 +2,10 @@
 {% set tab = "how" %}
 {% block title %}How it works · MCPShield{% endblock %}
 {% block head %}
-<link rel="stylesheet" href="/static/css/how.css">
-<script src="/static/vendor/gsap.min.js" defer></script>
-<script src="/static/vendor/MotionPathPlugin.min.js" defer></script>
-<script src="/static/js/how.js" defer></script>
+<link rel="stylesheet" href="{{ asset('css/how.css') }}">
+<script src="{{ asset('vendor/gsap.min.js') }}" defer></script>
+<script src="{{ asset('vendor/MotionPathPlugin.min.js') }}" defer></script>
+<script src="{{ asset('js/how.js') }}" defer></script>
 {% endblock %}
 {% block description %}An animated, step-by-step look at how MCPShield stops tool poisoning, rug pulls, prompt injection and data theft between AI agents and their MCP tools.{% endblock %}
 {% block main %}
