@@ -9,6 +9,7 @@
   --surface-2: #f5f5f7;
   --header: rgba(251, 251, 253, 0.8);
   --ink: #1d1d1f;
+  --crest: #1d1d1f;
   --ink-2: #424245;
   --muted: #6e6e73;
   --hairline: #e8e8ed;
@@ -60,6 +61,7 @@
   --surface-2: #2e2e31;
   --header: rgba(29, 29, 31, 0.78);
   --ink: #f5f5f7;
+  --crest: #8e8e93;
   --ink-2: #d1d1d6;
   --muted: #a1a1a6;
   --hairline: #3a3a3d;
@@ -117,9 +119,9 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: none; bo
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
 .brand:hover { text-decoration: none; }
 .brand-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--baseline); }
-.brand-mark svg { width: 20px; height: 20px; }
-.brand-mark .shield { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
-.brand-mark .tick { fill: none; stroke: var(--action); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.brand-mark svg { width: 100%; height: 100%; }
+.brand-mark .shade { fill: var(--crest); stroke: var(--crest); stroke-width: 1.2; stroke-linejoin: round; }
+.brand-mark .crest { fill: none; stroke: var(--crest); stroke-width: 1.8; stroke-linejoin: round; }
 .site-header nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; flex: 1; font-size: 14px; }
 .site-header nav a { color: var(--ink-2); }
 .site-header nav a:hover { color: var(--ink); text-decoration: none; }
