@@ -55,6 +55,17 @@ section.card h3 { margin: 28px 0 4px; }
 .approval header, .detection header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .approval header strong, .detection header strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .approval header .muted, .detection header .muted { font-size: 12.5px; }
+.queue-count { margin: 0 0 14px; color: var(--ink-2); font-size: 13.5px; }
+.queue-count b { color: var(--ink); font-weight: 600; }
+.why { display: grid; gap: 10px; margin: 10px 0 0; padding: 0; list-style: none; }
+.why li:empty { display: none; }
+.why p { margin: 0; color: var(--ink-2); font-size: 13px; }
+.full { margin-top: 10px; }
+.full summary { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; color: var(--ink-2); font-size: 13px; font-weight: 500; cursor: pointer; list-style: none; }
+.full summary::-webkit-details-marker { display: none; }
+.full summary::before { content: ""; width: 6px; height: 6px; margin: 0 3px 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; }
+.full[open] summary::before { transform: rotate(45deg); }
+.full summary:hover { color: var(--ink); }
 .reason { margin: 6px 0; color: var(--ink-2); font-size: 13.5px; }
 pre.args { margin: 8px 0; max-height: 280px; padding: 10px 12px; overflow: auto; border: 1px solid var(--hairline); border-radius: 6px; background: var(--code); font: 12px/1.6 var(--mono); }
 .findings { margin: 8px 0; padding: 0; list-style: none; }

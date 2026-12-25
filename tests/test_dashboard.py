@@ -211,6 +211,63 @@ def test_locked_page_points_to_the_public_page(state: DashboardState) -> None:
     assert 'href="/tested"' in r.text
 
 
+def test_queue_redraws_only_when_it_changed(state: DashboardState) -> None:
+    c = client(state)
+
+    def ask(target: str) -> str:
+        return state.store.create_approval(
+            identity="alice",
+            method="tools/call",
+            upstream="fs",
+            target=target,
+            rule_id=None,
+            reason="r",
+            arguments={},
+            timeout_s=60,
+        )
+
+    def seen(page: str) -> str:
+        return page.split('name="seen" value="')[1].split('"')[0]
+
+    ask("fs__one")
+    page = c.get("/fragments/approvals").text
+    assert "<b>1</b> waiting" in page
+    same = c.get("/fragments/approvals", params={"seen": seen(page)})
+    assert same.status_code == 204 and not same.text
+    ask("fs__two")
+    changed = c.get("/fragments/approvals", params={"seen": seen(page)})
+    assert changed.status_code == 200 and "<b>2</b> waiting" in changed.text
+
+
+def test_a_stale_card_cannot_approve_a_newer_definition(state: DashboardState) -> None:
+    c = client(state)
+    pins = PinStore(state.store)
+    pins.pin("w", "tools", "get", "aaa", {"name": "get"}, status="approved", reason=None)
+    ids = []
+    for sha in ("bbb", "ccc"):
+        pins.quarantine("w", "tools", "get", sha, {"name": "get", "description": sha}, "changed")
+        state.store.close_tool_reviews("w__get", "tools/list", "replaced by a newer request")
+        ids.append(
+            state.store.create_approval(
+                identity="*",
+                method="tools/list",
+                upstream="w",
+                target="w__get",
+                rule_id=None,
+                reason="changed",
+                arguments={},
+                timeout_s=999,
+                kind="tool_change",
+            )
+        )
+    c.post(f"/approvals/{ids[0]}/approve", headers={"hx-request": "true"})
+    pin = pins.get("w", "tools", "get")
+    assert pin is not None and pin.status == "quarantined"
+    c.post(f"/approvals/{ids[1]}/approve", headers={"hx-request": "true"})
+    pin = pins.get("w", "tools", "get")
+    assert pin is not None and pin.status == "approved" and pin.sha256 == "ccc"
+
+
 # --------------------------------------------------------------------------- showcase mode
 
 

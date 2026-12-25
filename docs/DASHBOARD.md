@@ -106,16 +106,19 @@ Outcome colours:
 
 ### Approvals
 
-Refreshes every 2 seconds. Two kinds of cards:
+Checks for changes every 2 seconds and redraws only when the queue changed.
+Two kinds of cards:
 
 - **Calls held by a `require_approval` rule.** Each shows the client, the
-  target, the rule, the arguments and a countdown to the timeout.
+  target, the rule, the arguments and when it times out.
   **Approve** lets the call continue immediately; **Deny** returns
   `-31002` to the client.
 - **Tool reviews:** new tools flagged by detectors or held by strict mode,
   and tools whose definition changed (rug pull). A changed tool shows a
-  **side-by-side diff**, approved vs current. Approving pins the new
-  definition and tells clients the list changed.
+  **side-by-side diff**, approved vs current, under *Show full change*.
+  Approving pins the new definition and tells clients the list changed.
+  Each tool has at most one open request: a newer change replaces the older
+  request, and going back to the approved definition closes it.
 
 The CLI has the same powers: `mcpshield approvals …` and
 `mcpshield tools …`.

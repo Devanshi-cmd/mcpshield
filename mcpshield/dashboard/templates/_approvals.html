@@ -1,35 +1,54 @@
-{% if not items %}
+<input type="hidden" name="seen" value="{{ seen }}">
+{% if items %}
+<p class="queue-count"><b>{{ total }}</b> waiting{% if total > items|length %} · showing the newest {{ items|length }}{% endif %}</p>
+{% else %}
 <p class="empty">Nothing is waiting. Calls matching a <code>require_approval</code> rule, and tools that changed or were flagged, show up here.</p>
 {% endif %}
 {% for a in items %}
+{% set found = (a.detail.findings if a.detail else none) or [] %}
+{% set hidden = found|rejectattr("ruleId", "equalto", "rugpull.changed")|selectattr("evidence")|list %}
 <article class="approval" id="approval-{{ a.id }}">
   <header>
     <span class="badge {{ 'bad' if a.kind != 'call' else 'pending' }}">{{ "tool changed" if a.kind == "tool_change" else ("tool flagged" if a.kind == "tool_review" else "call waiting") }}</span>
     <strong class="mono">{{ a.target }}</strong>
-    {% if a.kind == "call" %}<span class="muted">from <b>{{ a.identity }}</b> · rule <code>{{ a.rule_id or "default" }}</code> · expires in {{ "%.0f"|format(a.expires - now) }}s</span>
+    {% if a.kind == "call" %}<span class="muted">from <b>{{ a.identity }}</b> · rule <code>{{ a.rule_id or "default" }}</code> · expires at {{ a.expires|clock }}</span>
     {% else %}<span class="muted">{{ a.created|ago }}</span>{% endif %}
   </header>
-  <p class="reason">{{ a.reason }}</p>
+  <p class="reason">{{ a.reason|first_upper }}</p>
   {% if a.kind == "call" %}
-    <pre class="args">{{ a.arguments|pretty }}</pre>
-  {% elif a.detail and a.detail.rows %}
+  <pre class="args">{{ a.arguments|pretty }}</pre>
+  {% endif %}
+  {% if hidden %}
+  <ul class="why">
+  {% for f in hidden[:3] %}
+    <li>
+      {% if f.message not in a.reason %}<p>{{ f.message|first_upper }}</p>{% endif %}
+      {% if f.evidence[0].via != "hidden-unicode" %}<div class="evidence">{{ f.evidence[0].snippet|highlight }}</div>{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+  {% if a.kind != "call" and a.detail %}
+  <details class="full">
+    <summary>{{ "Show full change" if a.detail.rows else "Show full definition" }}</summary>
+    {% if a.detail.rows %}
     <div class="diff" role="table" aria-label="definition diff">
       <div class="diff-head"><span>approved</span><span>current</span></div>
       {% for row in a.detail.rows %}
         <div class="diff-row {{ row.op }}"><code>{{ row.left if row.left is not none else "" }}</code><code>{{ row.right if row.right is not none else "" }}</code></div>
       {% endfor %}
     </div>
-  {% elif a.detail and a.detail.new %}
+    {% elif a.detail.new %}
     <pre class="args">{{ a.detail.new|pretty }}</pre>
-  {% endif %}
-  {% if a.detail and a.detail.findings %}
+    {% endif %}
+    {% if found %}
     <ul class="findings">
-    {% for f in a.detail.findings[:6] %}
-      <li><span class="badge {{ 'bad' if f.verdict == 'malicious' else 'warn' }}">{{ f.verdict }}</span> <code>{{ f.ruleId }}</code> {{ f.message }}
-        {% if f.evidence %}<div class="evidence">{{ f.evidence[0].snippet|highlight }} <span class="muted">({{ f.evidence[0].location }}, {{ f.evidence[0].via }})</span></div>{% endif %}
-      </li>
+    {% for f in found[:6] %}
+      <li><span class="badge {{ 'bad' if f.verdict == 'malicious' else 'warn' }}">{{ f.verdict }}</span> <code>{{ f.ruleId }}</code> {{ f.message }}</li>
     {% endfor %}
     </ul>
+    {% endif %}
+  </details>
   {% endif %}
   {% if visitor %}
   <div class="actions">

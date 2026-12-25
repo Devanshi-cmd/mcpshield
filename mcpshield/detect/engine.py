@@ -46,6 +46,10 @@ class ToolReview:
     report: Report
 
 
+def _list_method(kind: str) -> str:
+    return "tools/list" if kind == "tools" else "prompts/list"
+
+
 class DetectionEngine:
     def __init__(self, cfg: DetectConfig, store: StateStore, *, classifier: Any = None) -> None:
         self.cfg = cfg
@@ -142,6 +146,11 @@ class DetectionEngine:
         if pin.sha256 == sha:
             if pin.status != "approved":
                 self.pins.restore(upstream, kind, name)  # changed back to what was approved
+                self.store.close_tool_reviews(
+                    f"{upstream}__{name}",
+                    _list_method(kind),
+                    "the tool went back to its approved definition",
+                )
             return review("approved", None)
         if pin.status == "quarantined" and pin.pending_sha256 == sha:
             return review("quarantined", pin.reason)
@@ -194,11 +203,14 @@ class DetectionEngine:
             "rows": side_by_side(old, new) if old is not None else None,
             "findings": [f.to_dict() for f in report.findings],
         }
+        # One open request per tool: a newer definition replaces the request for the older one.
+        method, target = _list_method(kind), f"{upstream}__{name}"
+        self.store.close_tool_reviews(target, method, "replaced by a newer request")
         self.store.create_approval(
             identity="*",
-            method="tools/list" if kind == "tools" else "prompts/list",
+            method=method,
             upstream=upstream,
-            target=f"{upstream}__{name}",
+            target=target,
             rule_id=None,
             reason=reason,
             arguments={},

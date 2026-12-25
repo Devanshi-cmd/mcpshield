@@ -87,7 +87,8 @@ mcpshield tools diff github__create_issue
 mcpshield tools approve github__create_issue
 ```
 
-Changing the definition back to the approved one restores the tool. With
+Changing the definition back to the approved one restores the tool and closes
+its request. If it changes again first, the new request replaces the old one. With
 `detect.quarantine_new_tools: true`, every *new* tool also waits for
 approval. By default a new tool is trusted on first use unless it is
 flagged.

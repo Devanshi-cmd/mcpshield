@@ -188,6 +188,20 @@ class StateStore:
             )
         return [_approval(r) for r in rows]
 
+    def count_pending(self) -> int:
+        rows = self.execute("SELECT COUNT(*) AS n FROM approvals WHERE status = 'pending'")
+        return int(rows[0]["n"])
+
+    def close_tool_reviews(self, target: str, method: str, why: str) -> None:
+        """Cancel the open review requests for one tool or prompt: they describe a
+        definition that is no longer the one waiting."""
+        self.execute(
+            "UPDATE approvals SET status = 'cancelled', decided_by = 'mcpshield', decided_at = ?,"
+            " note = ? WHERE status = 'pending' AND kind IN ('tool_change', 'tool_review')"
+            " AND target = ? AND method = ?",
+            (time.time(), why, target, method),
+        )
+
     def decide(self, aid: str, status: ApprovalStatus, *, by: str, note: str | None = None) -> bool:
         """Approve/deny/cancel a *pending*, unexpired request. False if it wasn't pending."""
         with self._lock:

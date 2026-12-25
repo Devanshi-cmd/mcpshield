@@ -261,8 +261,10 @@ def _decide(
 
     store = _store(config)
     a = store.get_approval(aid)
-    if a is not None and a.kind in ("tool_change", "tool_review") and status == "approved":
-        # A tool review: approving it pins the tool's current definition.
+    reviewing = a is not None and a.kind in ("tool_change", "tool_review")
+    if a is not None and reviewing and a.status == "pending" and status == "approved":
+        # A tool review: approving it pins the tool's current definition. Never through a
+        # closed request: the definition it showed may not be the one waiting now.
         from mcpshield.store import PinStore
 
         kind = "prompts" if a.method == "prompts/list" else "tools"

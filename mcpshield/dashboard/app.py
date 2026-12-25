@@ -127,6 +127,7 @@ def build_templates() -> Environment:
     env.filters["clock"] = _clock
     env.filters["highlight"] = _highlight
     env.filters["pretty"] = _json
+    env.filters["first_upper"] = lambda s: s[:1].upper() + s[1:]
     env.globals["version"] = __version__
     env.globals["asset"] = _asset
     return env
@@ -432,11 +433,16 @@ def create_app(state: DashboardState) -> Starlette:
         )
 
     async def approvals(request: Request) -> Response:
-        def load() -> list[Any]:
-            return state.store.list_approvals("pending")
+        def load() -> tuple[list[Any], int]:
+            return state.store.list_approvals("pending"), state.store.count_pending()
 
-        items = await anyio.to_thread.run_sync(load)
-        return render("_approvals.html", request, items=items, now=time.time())
+        items, total = await anyio.to_thread.run_sync(load)
+        # The page polls. Redraw only when the queue changed, so an opened diff stays
+        # open and a half-typed note isn't lost (HTMX leaves the page alone on 204).
+        seen = hashlib.sha256(" ".join(a.id for a in items).encode()).hexdigest()[:12]
+        if request.method == "GET" and request.query_params.get("seen") == seen:
+            return Response(status_code=204)
+        return render("_approvals.html", request, items=items, total=total, seen=seen)
 
     async def decide(request: Request) -> Response:
         aid = request.path_params["aid"]
@@ -447,7 +453,9 @@ def create_app(state: DashboardState) -> Starlette:
 
         def apply() -> bool:
             a = state.store.get_approval(aid)
-            if a is not None and a.kind in ("tool_change", "tool_review") and status == "approved":
+            if a is None or a.status != "pending":
+                return False  # a stale card: the definition it showed may have been replaced
+            if a.kind in ("tool_change", "tool_review") and status == "approved":
                 kind = "prompts" if a.method == "prompts/list" else "tools"
                 state.pins.approve(a.upstream, kind, a.target.split("__", 1)[1])
             return state.store.decide(aid, status, by="dashboard", note=note)  # type: ignore[arg-type]
