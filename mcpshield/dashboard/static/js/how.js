@@ -589,8 +589,11 @@
 
   // ------------------------------------------------------------------ controls
   let reducedTimer = null;
+  let autoplay = !reduced; // the first scenario starts by itself, once, when the diagram is on screen
+  // Not tl.isActive(): that stays false until the first frame after play() is drawn.
+  function isPlaying() { return Boolean(reducedTimer || (tl && !tl.paused() && tl.progress() < 1)); }
   function setPlayIcon() {
-    const playing = (tl && tl.isActive()) || reducedTimer;
+    const playing = isPlaying();
     $("btn-play").innerHTML = ico(playing ? "pause" : "play");
     $("btn-play").setAttribute("aria-label", playing ? "Pause (space)" : "Play (space)");
   }
@@ -616,9 +619,10 @@
   }
   function stopReduced() { if (reducedTimer) { clearInterval(reducedTimer); reducedTimer = null; } setPlayIcon(); }
   function pause() { if (tl) tl.pause(); stopReduced(); if (root.dataset.state === "playing") root.dataset.state = "paused"; setPlayIcon(); }
-  function toggle() { (tl && (tl.isActive() || reducedTimer)) ? pause() : play(); }
+  function toggle() { autoplay = false; isPlaying() ? pause() : play(); }
   function stepFwd() {
     if (!tl) return;
+    autoplay = false;
     pause();
     const t = tl.time();
     const s = stepAt(t);
@@ -629,6 +633,7 @@
   }
   function stepBack() {
     if (!tl) return;
+    autoplay = false;
     pause();
     const t = tl.time();
     const s = stepAt(t);
@@ -641,7 +646,7 @@
   $("btn-fwd").addEventListener("click", stepFwd);
   $("btn-back").addEventListener("click", stepBack);
   $("btn-restart").addEventListener("click", () => { if (!tl) return; pause(); tl.pause(0); onUpdate(); root.dataset.state = "ready"; play(); });
-  $("scrub").addEventListener("input", (e) => { if (!tl) return; pause(); tl.progress(Number(e.target.value) / 1000); onUpdate(); });
+  $("scrub").addEventListener("input", (e) => { if (!tl) return; autoplay = false; pause(); tl.progress(Number(e.target.value) / 1000); onUpdate(); });
   $("speed").addEventListener("input", (e) => {
     const v = SPEEDS[Number(e.target.value)];
     $("speed-out").textContent = v + "×";
@@ -683,15 +688,26 @@
       li.tabIndex = 0;
       li.setAttribute("role", "option");
       li.dataset.id = sc.id;
-      li.addEventListener("click", () => select(i));
-      li.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); select(i); } });
+      li.addEventListener("click", () => pick(i));
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); pick(i); } });
       list.appendChild(li);
     });
     const want = new URLSearchParams(location.search).get("scenario");
+    const start = autoplay;
     select(Math.max(0, scenarios.findIndex((s) => s.id === want)));
+    autoplay = start;
     root.dataset.loaded = String(scenarios.length);
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      if (autoplay) { autoplay = false; play(); }
+    }, { threshold: 0.4 });
+    seen.observe($("scene-scroll"));
   }
+  // Choosing a scenario plays it; with reduced motion it waits for the play button.
+  function pick(i) { select(i); if (!reduced) play(); }
   function select(i) {
+    autoplay = false;
     if (live) setLive(false);
     document.querySelectorAll("#scenario-list li[role=option]").forEach((li, j) => li.setAttribute("aria-selected", String(i === j)));
     build(scenarios[i]);
@@ -710,6 +726,7 @@
     return free;
   }
   function setLive(on) {
+    autoplay = false;
     live = on;
     $("live-toggle").checked = on;
     pause();

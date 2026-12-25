@@ -100,3 +100,30 @@ def test_all_scenarios_play_without_errors(server, reduced: bool) -> None:  # ty
         )
         assert errors == [], errors
         browser.close()
+
+
+def test_starts_by_itself_and_the_button_shows_pause(server) -> None:  # type: ignore[no-untyped-def]
+    base, _ = server
+    with playwright.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(executable_path=_browser_path())
+        except Exception as e:  # pragma: no cover - no browser available
+            pytest.skip(f"no Chromium available: {e}")
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.goto(f"{base}/how?token=tok")
+        button = page.locator("#btn-play")
+        pause, play = (
+            page.locator("#btn-play[aria-label^=Pause]"),
+            page.locator("#btn-play[aria-label^=Play]"),
+        )
+        page.locator("#scene-scroll").scroll_into_view_if_needed()
+        pause.wait_for(timeout=5_000)  # nobody pressed play
+        assert "#i-pause" in button.inner_html()
+        button.click()
+        play.wait_for(timeout=2_000)
+        assert "#i-play" in button.inner_html()
+        button.click()
+        pause.wait_for(timeout=2_000)
+        page.locator("#scenario-list li[role=option]").nth(2).click()  # choosing one plays it
+        pause.wait_for(timeout=2_000)
+        browser.close()
