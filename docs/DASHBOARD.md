@@ -8,11 +8,12 @@ databases.
 
 All scripts are vendored, so it works offline. Icons are inline SVG from
 one sprite (`templates/_icons.html`), and there are no emoji. The look
-follows DevSwarm and Engram: a light grey page, white rounded cards, the
-system font, a frosted header and pill buttons (`static/css/site.css` for the
-shared tokens, `app.css` for the dashboard's parts, `how.css` for the
-animation). Light is the default; the switch in the header picks night,
-and the browser remembers it.
+matches DevSwarm, Engram and the portfolio: neutral greys, self-hosted Inter
+and JetBrains Mono, a top bar, a sidebar and one inset panel
+(`static/css/site.css` for the shared tokens, `app.css` for the dashboard's
+parts, `home.css` for the overview, `how.css` for the animation). The theme
+follows the device; the switch in the top bar overrides it, and the browser
+remembers the choice.
 
 Every response carries a strict Content-Security-Policy (scripts only from
 the dashboard itself, no `eval`, no framing), `X-Frame-Options: DENY`,

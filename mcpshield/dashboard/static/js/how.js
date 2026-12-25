@@ -87,7 +87,7 @@
     const g = el("g", { class: "node" + (evil ? " evil" : ""), id: "node-" + id, tabindex: "0", role: "img", "aria-label": label }, parent || staticLayer);
     if (evil) el("rect", { class: "evil-glow", x: cx - 80, y: cy - 32, width: 160, height: 64, rx: 14 }, g);
     const glow = el("rect", { class: "subglow", x: cx - 80, y: cy - 32, width: 160, height: 64, rx: 14, filter: "url(#glow)" }, g);
-    el("rect", { x: cx - 75, y: cy - 27, width: 150, height: 54, rx: 12 }, g);
+    el("rect", { x: cx - 75, y: cy - 27, width: 150, height: 54, rx: 8 }, g);
     const name = txt(g, label, { class: "name", x: cx + (icon ? 10 : 0), y: cy - 2, "text-anchor": "middle" });
     if (icon) sico(g, icon, cx - 48, cy - 17, 18, "node-ico");
     txt(g, sub, { class: "sub", x: cx, y: cy + 15, "text-anchor": "middle" });
@@ -96,7 +96,7 @@
   function buildStatic() {
     // Everything inside the gateway lives in one group, so "gateway OFF" can dim it.
     const gw = (S.gw = el("g", { id: "gw-group" }, staticLayer));
-    S.frame = el("rect", { class: "gw-frame", x: 250, y: 108, width: 640, height: 400, rx: 18 }, gw);
+    S.frame = el("rect", { class: "gw-frame", x: 250, y: 108, width: 640, height: 400, rx: 10 }, gw);
     txt(gw, "MCPShield gateway", { class: "gw-title", x: 270, y: 134 });
     // wires
     CLIENTS.forEach(([id]) => el("path", { class: "path", d: routePath(["client:" + id, "gw.in"]).d, "marker-end": "url(#arrow)" }, staticLayer));
@@ -112,7 +112,7 @@
       const w = tall ? 150 : 84, h = tall ? 188 : 70, y = tall ? 196 : Y - 35;
       const g = el("g", { class: "stage", id: "stage-" + id, tabindex: "0", role: "button", "aria-label": label + ": " + INFO[id][1] }, gw);
       const glow = el("rect", { class: "glow", x: x - w / 2 - 4, y: y - 4, width: w + 8, height: h + 8, rx: 14 }, g);
-      el("rect", { class: "box", x: x - w / 2, y, width: w, height: h, rx: 12 }, g);
+      el("rect", { class: "box", x: x - w / 2, y, width: w, height: h, rx: 8 }, g);
       if (tall) {
         sico(g, icon, x - 44, y + 6, 15, "stage-ico");
         txt(g, label, { class: "name", x: x + 9, y: y + 18, "text-anchor": "middle" });
@@ -133,7 +133,7 @@
       bindInfo(g, id);
     });
     const q = el("g", { class: "quarantine", id: "quarantine" }, gw);
-    el("rect", { x: 560, y: 545, width: 214, height: 60, rx: 12 }, q);
+    el("rect", { x: 560, y: 545, width: 214, height: 60, rx: 8 }, q);
     txt(q, "QUARANTINE", { x: 667, y: 598, "text-anchor": "middle" });
     CLIENTS.forEach(([id, label, sub, y]) => node(id, label, sub, 92, y));
     UPSTREAMS.forEach(([id, label, sub, y]) => node(id, label, sub, 1108, y, id === "malicious"));
@@ -142,14 +142,14 @@
     node("attacker", "Attacker", "evil.example", 1108, 50, true, S.attacker, "attacker");
     // "GATEWAY OFF" stamp and the mode pill (top left)
     S.stamp = el("g", { class: "gw-off", opacity: 0 }, staticLayer);
-    el("rect", { x: 400, y: 268, width: 340, height: 64, rx: 12, transform: "rotate(-6 570 300)" }, S.stamp);
+    el("rect", { x: 400, y: 268, width: 340, height: 64, rx: 8, transform: "rotate(-6 570 300)" }, S.stamp);
     txt(S.stamp, "GATEWAY OFF", { x: 570, y: 312, "text-anchor": "middle", transform: "rotate(-6 570 300)" });
     S.modeOff = modePill("WITHOUT MCPShield", "off", "x");
     S.modeOn = modePill("WITH MCPShield", "on", "shield-check");
   }
   function modePill(label, cls, icon) {
     const g = el("g", { class: "mode-pill " + cls, opacity: 0 }, staticLayer);
-    el("rect", { x: 14, y: 14, width: 214, height: 32, rx: 16 }, g);
+    el("rect", { x: 14, y: 14, width: 214, height: 32, rx: 6 }, g);
     sico(g, icon, 30, 21, 18, "pill-ico");
     txt(g, label, { x: 134, y: 35, "text-anchor": "middle" });
     return g;
@@ -217,7 +217,7 @@
     const w = 22 + pad + textW(text, 7.2);
     const x = ax + (dx || 0) - w / 2, y = ay + (dy == null ? -48 : dy) - 13;
     const g = el("g", { class: "toast " + (verdict || "deny"), opacity: 0 }, dyn);
-    el("rect", { x, y, width: w, height: 26, rx: 13 }, g);
+    el("rect", { x, y, width: w, height: 26, rx: 6 }, g);
     if (icon) sico(g, icon, x + 10, y + 5, 16, "toast-ico");
     txt(g, text, { x: x + pad + (w - pad) / 2, y: y + 17.5, "text-anchor": "middle" });
     return g;
@@ -478,7 +478,7 @@
       case "relabel": {
         const p = packets[a.id];
         const w2 = Math.max(44, 16 + a.label.length * 7.4);
-        const r2 = el("rect", { x: -w2 / 2, y: -11, width: w2, height: 22, opacity: 0, rx: 9 }, p.g);
+        const r2 = el("rect", { x: -w2 / 2, y: -11, width: w2, height: 22, opacity: 0, rx: 5 }, p.g);
         r2.style.fill = a.flash === "redact" ? "var(--warn)" : "";
         const t2 = txt(p.g, a.label, { x: 0, y: 4, "text-anchor": "middle", opacity: 0 });
         t.to([p.rect, p.text], { opacity: 0, duration: 0.3 }, pos).to([r2, t2], { opacity: 1, duration: 0.3 }, "<")
@@ -819,4 +819,25 @@
   // ------------------------------------------------------------------ boot
   buildStatic();
   loadScenarios().catch((e) => { console.error(e); $("caption").textContent = "Could not load scenarios: " + e; });
+
+  // On a phone the diagram is wider than the screen: keep the message that just moved in view,
+  // unless the visitor is scrolling it themselves.
+  const scroller = $("scene-scroll");
+  let seenX = new Map(), touchedAt = 0;
+  for (const type of ["pointerdown", "touchmove", "wheel"]) scroller.addEventListener(type, () => (touchedAt = Date.now()), { passive: true });
+  setInterval(() => {
+    if (document.hidden || scroller.scrollWidth <= scroller.clientWidth) return;
+    const left = scroller.getBoundingClientRect().left - scroller.scrollLeft;
+    const nowX = new Map();
+    let target = null;
+    for (const node of scroller.querySelectorAll(".packet")) {
+      if (+getComputedStyle(node).opacity < 0.3) continue;
+      const box = node.getBoundingClientRect(), x = box.left - left + box.width / 2;
+      nowX.set(node, x);
+      if (!seenX.has(node) || Math.abs(seenX.get(node) - x) > 3) target = x;
+    }
+    seenX = nowX;
+    if (target === null || Date.now() - touchedAt < 4000) return;
+    scroller.scrollTo({ left: target - scroller.clientWidth / 2, behavior: reduced ? "auto" : "smooth" });
+  }, 250);
 })();

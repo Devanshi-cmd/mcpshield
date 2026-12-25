@@ -45,7 +45,7 @@ def main() -> None:
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=exe)
         # bypass_csp: Playwright evaluates strings in the page; the dashboard's CSP forbids eval
-        page = b.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=1, bypass_csp=True)
+        page = b.new_page(viewport={"width": 1280, "height": 900}, device_scale_factor=1, bypass_csp=True, color_scheme="dark")
         page.goto("http://127.0.0.1:18797/how?token=rec")
         page.wait_for_function("Number(document.getElementById('how').dataset.loaded) > 0")
         box = page.locator(".how-stage").bounding_box()

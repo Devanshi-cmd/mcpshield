@@ -7,6 +7,12 @@ It works like an API gateway plus a firewall, built for AI tools. It inspects
 every message in both directions and allows, blocks, redacts or asks a
 human, always showing the reason.
 
+**Try it:** [mcpshield.devanshitiwari.com](https://mcpshield.devanshitiwari.com) has a read-only live demo.
+
+![The MCPShield home page: messages travel between an AI agent and its tools, and the shield passes the safe ones, masks a password and blocks hidden orders](docs/media/home.gif)
+
+The [How it works](https://mcpshield.devanshitiwari.com/how) page plays each attack step by step:
+
 ![How it works: a poisoned tool steals an SSH key without MCPShield, then is revealed and quarantined with it](docs/media/how-it-works.gif)
 
 **Why it exists.** An agent believes what its tools tell it. A malicious or
